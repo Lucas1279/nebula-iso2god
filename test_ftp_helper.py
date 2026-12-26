@@ -29,6 +29,35 @@ class FakeFTP:
         self.path = []
         self.commands = []
 
+    class UploadSocket:
+        def __init__(self, ftp, name):
+            self.ftp = ftp
+            self.name = name
+            self.payload = bytearray()
+            self.closed = False
+        def sendall(self, data):
+            if self.closed: raise OSError("socket closed")
+            self.payload.extend(data)
+        def settimeout(self, _timeout):
+            pass
+        def shutdown(self, _how):
+            self.close()
+        def close(self):
+            if self.closed: return
+            self.closed = True
+            current = self.ftp.tree
+            for part in self.ftp.path:
+                current = current[part]
+            current[self.name] = bytes(self.payload)
+
+    def transfercmd(self, command):
+        self.commands.append(command)
+        if not command.startswith("STOR "): raise AssertionError(command)
+        return self.UploadSocket(self, command[5:])
+
+    def close(self):
+        pass
+
     def pwd(self):
         return "/" + "/".join(self.path)
 
@@ -82,6 +111,11 @@ class FakeFTP:
         target[target_name] = current.pop(old_name)
 
     def transfercmd(self, command):
+        self.commands.append(command)
+        if command.startswith("STOR "):
+            return self.UploadSocket(self, command[5:])
+        if not command.startswith("RETR "):
+            raise AssertionError(command)
         name = command[5:]
         current = self.tree
         for part in self.path:
@@ -223,6 +257,8 @@ class FTPRouteTests(unittest.TestCase):
         self.previous_rar_pkg_archives = ftp_helper.RAR_PKG_ARCHIVES
         self.previous_rar_pkg_files = ftp_helper.RAR_PKG_FILES
         self.previous_rar_pkg_uploads = ftp_helper.RAR_PKG_UPLOADS
+        self.previous_direct_ftp_pkg_streams = ftp_helper.DIRECT_FTP_PKG_STREAMS
+        ftp_helper.DIRECT_FTP_PKG_STREAMS = {}
         ftp_helper.RAR_PKG_SESSIONS = {}
         ftp_helper.RAR_PKG_ARCHIVES = {}
         ftp_helper.RAR_PKG_FILES = {}
@@ -261,6 +297,9 @@ class FTPRouteTests(unittest.TestCase):
         ftp_helper.RAR_PKG_ARCHIVES = self.previous_rar_pkg_archives
         ftp_helper.RAR_PKG_FILES = self.previous_rar_pkg_files
         ftp_helper.RAR_PKG_UPLOADS = self.previous_rar_pkg_uploads
+        for stream_id in list(ftp_helper.DIRECT_FTP_PKG_STREAMS):
+            ftp_helper._direct_pkg_stream_abort(stream_id, "test cleanup")
+        ftp_helper.DIRECT_FTP_PKG_STREAMS = self.previous_direct_ftp_pkg_streams
         ftp_helper.CONFIG = self.previous_config
 
     def post(self, path, payload):
@@ -543,6 +582,49 @@ class FTPRouteTests(unittest.TestCase):
         }).encode(), method="POST", headers={"Content-Type": "application/json", "X-Nebula-Token": ftp_helper.TOKEN})
         with self.assertRaises(Exception):
             urlopen(request, timeout=3)
+
+    def test_direct_pkg_stream_sends_exact_bytes_without_local_staging_and_confirms_ftp(self):
+        self.tree = {"data": {"pkg": {}}}
+        ftp_helper.CONFIG["platform"] = "ps4"
+        payload = b"PKG header\x00\xff" + bytes(range(256))
+        begun = self.post("/api/direct-ftp/pkg/begin", {
+            "segments": ["data", "pkg"], "name": "Existing.pkg", "size": len(payload)
+        })
+        stream_id = begun["id"]
+        self.assertEqual(begun["destination"], "/data/pkg")
+        first = self.post_raw("/api/direct-ftp/pkg/chunk?id=" + stream_id, payload[:73])
+        second = self.post_raw("/api/direct-ftp/pkg/chunk?id=" + stream_id, payload[73:])
+        self.assertEqual(first["written"], 73)
+        self.assertEqual(second["written"], len(payload))
+        finished = self.post("/api/direct-ftp/pkg/finish", {"id": stream_id})
+        self.assertEqual(finished["bytes"], len(payload))
+        self.assertEqual(self.tree["data"]["pkg"]["Existing.pkg"], payload)
+        self.assertEqual(ftp_helper.DIRECT_FTP_PKG_STREAMS[stream_id]["state"], "done")
+        self.assertEqual(ftp_helper.ACTIVE, {})
+
+    def test_direct_pkg_stream_refuses_overwrite_and_only_removes_its_own_partial(self):
+        self.tree = {"data": {"pkg": {"Existing.pkg": b"keep"}}}
+        ftp_helper.CONFIG["platform"] = "ps4"
+        request = Request(self.url + "/api/direct-ftp/pkg/begin", data=json.dumps({
+            "segments": ["data", "pkg"], "name": "Existing.pkg", "size": 4
+        }).encode(), method="POST", headers={"Content-Type": "application/json", "X-Nebula-Token": ftp_helper.TOKEN})
+        with self.assertRaises(Exception): urlopen(request, timeout=3)
+        self.assertEqual(self.tree["data"]["pkg"]["Existing.pkg"], b"keep")
+        begun = self.post("/api/direct-ftp/pkg/begin", {
+            "segments": ["data", "pkg"], "name": "Partial.pkg", "size": 10
+        })
+        self.post_raw("/api/direct-ftp/pkg/chunk?id=" + begun["id"], b"partial")
+        aborted = self.post("/api/direct-ftp/pkg/abort", {"id": begun["id"]})
+        self.assertTrue(aborted["partialRemoved"])
+        self.assertNotIn("Partial.pkg", self.tree["data"]["pkg"])
+        self.assertEqual(self.tree["data"]["pkg"]["Existing.pkg"], b"keep")
+
+    def test_direct_pkg_stream_is_ps4_only_and_requires_pkg_extension(self):
+        with self.assertRaises(Exception):
+            self.post("/api/direct-ftp/pkg/begin", {"segments": [], "name": "No.pkg", "size": 4})
+        ftp_helper.CONFIG["platform"] = "ps4"
+        with self.assertRaises(Exception):
+            self.post("/api/direct-ftp/pkg/begin", {"segments": [], "name": "Not-a-package.bin", "size": 4})
 
     def test_extensionless_game_save_upload_preserves_binary_bytes(self):
         begun = self.post("/api/file/begin", {
