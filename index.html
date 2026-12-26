@@ -196,6 +196,8 @@ pre.tree{margin:12px 0 0; padding:15px; border-radius:14px; overflow:auto; backg
 .ufo-progress-lane>.bar-wrap.thin{height:15px;margin-top:0}
 .is-complete .bar{background:linear-gradient(90deg,#34d399,#38bdf8);box-shadow:0 0 18px rgba(56,189,248,.52),0 0 25px rgba(52,211,153,.28)}
 .is-complete .bar-wrap{border-color:rgba(52,211,153,.46)}
+#rarPkgReadyWrap.is-complete{border-color:rgba(52,211,153,.50);background:linear-gradient(110deg,rgba(10,54,45,.34),rgba(10,35,55,.32));box-shadow:0 0 0 1px rgba(52,211,153,.10) inset,0 0 24px rgba(56,189,248,.10)}
+#rarPkgReadyWrap.is-complete #rarPkgFileInfo{color:#c8ffe6;font-weight:750}
 #rawFtpLive.is-complete .bar-wrap.thin{border-color:rgba(52,211,153,.46)}
 #ftpLive.is-complete #ftpLiveText,#rawFtpLive.is-complete #rawFtpLiveText{color:#c8ffe6;font-size:1rem;font-weight:800}
 #rawFtpUploadResult.is-complete{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:8px 12px;border:1px solid rgba(52,211,153,.58);border-radius:11px;background:linear-gradient(105deg,rgba(52,211,153,.17),rgba(56,189,248,.16));color:#c8ffe6;font-weight:800;line-height:1.45;box-shadow:0 0 18px rgba(56,189,248,.12)}
@@ -499,7 +501,7 @@ body.ftp-manager-dialog-open{overflow:hidden}
         <div class="muted small" id="rarPkgStatus" role="status" aria-live="polite" style="margin-top:8px">Start the local Mac helper and open its local page to enable RAR extraction.</div><div class="btn-row"><button class="btn small" id="rarPkgRetryScanBtn" type="button" hidden>↻ Retry scan with password</button></div>
         <div id="rarPkgChoicesWrap" hidden style="margin-top:10px"><label class="f" for="rarPkgChoice">Existing .pkg entries found in this archive</label><select id="rarPkgChoice" style="width:100%;margin-top:5px"></select><div class="btn-row"><button class="btn primary" id="rarPkgPrepareBtn" type="button" disabled>Extract selected PKG</button></div></div>
       </div>
-      <div class="setup" id="rarPkgReadyWrap" hidden style="margin-top:12px"><strong>2 · Use the extracted PKG</strong><div class="muted small" id="rarPkgFileInfo" style="margin:6px 0 10px"></div><div class="btn-row"><a class="btn" id="rarPkgDownloadLink" href="#" download>⬇ Download extracted PKG</a><button class="btn primary" id="rarPkgUploadBtn" type="button" disabled>⬆ Send to PS4 FTP destination</button><button class="btn" id="rarPkgAnotherBtn" type="button">↻ Process another RAR</button></div><div class="bar-wrap thin" id="rarPkgProgressWrap" hidden style="margin-top:12px"><div class="bar thin" id="rarPkgProgressBar" style="width:0%"></div></div><div class="muted small" id="rarPkgTransferStatus" role="status" aria-live="polite" style="margin-top:8px">The extracted PKG is temporary and will be removed when it expires or the helper closes.</div></div>
+      <div class="setup" id="rarPkgReadyWrap" hidden style="margin-top:12px"><strong>2 · Use the extracted PKG</strong><div class="muted small" id="rarPkgFileInfo" style="margin:6px 0 10px"></div><div class="btn-row"><a class="btn" id="rarPkgDownloadLink" href="#" download>⬇ Download extracted PKG</a><button class="btn primary" id="rarPkgUploadBtn" type="button" disabled>⬆ Send to PS4 FTP destination</button><button class="btn" id="rarPkgAnotherBtn" type="button">↻ Process another RAR</button></div><div class="bar-wrap thin" id="rarPkgProgressWrap" hidden style="margin-top:12px"><div class="bar thin" id="rarPkgProgressBar" style="width:0%"></div></div><div class="muted small" id="rarPkgTransferStatus" role="status" aria-live="polite" style="margin-top:8px">If you need both a local copy and an FTP copy, download first and wait for it to finish; successful FTP transfer cleans the temporary PKG and staged RAR. “Process another RAR” also clears the current temporary files.</div></div>
       <p class="muted tiny" style="margin-top:12px">Password-protected, split-volume, damaged, or unsupported RAR variants may not extract. This utility does not overwrite a same-named remote FTP file.</p>
     </div>
       <div class="setup ftp-manager-browser" id="ftpManagerBrowser" hidden style="margin-top:12px">
@@ -3035,12 +3037,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
   async function rarPkgDiscardPrepared() {
     const old = rarPkgPrepared;
     rarPkgPrepared = null;
-    if (old && state.ftpToken) { try { await bridgeRequest('/api/rar-pkg/cleanup', { ticket: old.ticket }); } catch (_) {} }
+    if (!old || !state.ftpToken) return true;
+    try { await bridgeRequest('/api/rar-pkg/cleanup', { ticket: old.ticket }); return true; }
+    catch (_) { return false; }
   }
   async function rarPkgDiscardSession() {
     const old = rarPkgSessionId;
     rarPkgSessionId = '';
-    if (old && state.ftpToken) { try { await bridgeRequest('/api/rar-pkg/session/cleanup', { sessionId: old }); } catch (_) {} }
+    if (!old || !state.ftpToken) return true;
+    try { await bridgeRequest('/api/rar-pkg/session/cleanup', { sessionId: old }); return true; }
+    catch (_) { return false; }
   }
   async function rarPkgDiscardPendingArchive() {
     const old = rarPkgPendingArchiveId;
@@ -3075,6 +3081,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.rarPkgArchiveProgressWrap.hidden = false; els.rarPkgArchiveProgressBar.style.width = '0%';
     try {
       await rarPkgDiscardPrepared(); await rarPkgDiscardSession(); await rarPkgDiscardPendingArchive();
+      els.rarPkgReadyWrap.classList.remove('is-complete');
       els.rarPkgReadyWrap.hidden = true; els.rarPkgChoicesWrap.hidden = true;
       const begun = await bridgeRequest('/api/rar-pkg/archive/begin', { name: file.name, size: file.size });
       try {
@@ -3147,9 +3154,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       rarPkgPrepared = { ticket: result.ticket, name: result.name, size: result.size, downloadUrl: result.downloadUrl };
       els.rarPkgFileInfo.textContent = result.name + ' · ' + fmtBytes(result.size) + ' · extracted unchanged from its archive entry.';
       els.rarPkgDownloadLink.href = result.downloadUrl;
+      els.rarPkgDownloadLink.hidden = false;
+      els.rarPkgUploadBtn.hidden = false;
       els.rarPkgPassword.value = '';
       els.rarPkgReadyWrap.hidden = false;
+      els.rarPkgReadyWrap.classList.add('is-complete');
       els.rarPkgStatus.textContent = 'Extraction complete. Download the PKG or send it to the current PS4 FTP destination.';
+      celebrateCompletion();
     } catch (err) { els.rarPkgStatus.textContent = err.message || String(err); }
     finally { rarPkgPrepareBusy = false; rarPkgRefreshControls(); }
   });
@@ -3162,6 +3173,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.rarPkgPassword.value = '';
     els.rarPkgChoice.replaceChildren();
     els.rarPkgReadyWrap.hidden = true;
+    els.rarPkgReadyWrap.classList.remove('is-complete');
     els.rarPkgChoicesWrap.hidden = true;
     els.rarPkgProgressWrap.hidden = true;
     els.rarPkgStatus.textContent = 'Ready for another RAR. Choose or drop one archive above.';
@@ -3174,6 +3186,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     const destinationLabel = rarPkgDestinationLabel(destination);
     els.rarPkgUploadBtn.disabled = true; els.rarPkgProgressWrap.hidden = false; els.rarPkgProgressBar.style.width = '0%';
     els.rarPkgTransferStatus.textContent = 'Starting byte-for-byte FTP transfer to ' + destinationLabel + '…';
+    let uploadCompleted = false;
+    let uploadedName = rarPkgPrepared.name;
     try {
       const started = await bridgeRequest('/api/rar-pkg/ftp-upload', { ticket: rarPkgPrepared.ticket, segments: destination });
       rarPkgUploadPoll = started.uploadId; rarPkgRefreshControls();
@@ -3183,7 +3197,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
         const total = Math.max(1, Number(status.expected) || 1), sent = Math.max(0, Number(status.sent) || 0);
         els.rarPkgProgressBar.style.width = Math.min(100, Math.floor(sent / total * 100)) + '%';
         els.rarPkgTransferStatus.textContent = status.state === 'done' ? 'Transfer complete: ' + status.name + ' copied unchanged to ' + destinationLabel + '.' : status.state === 'error' ? 'FTP transfer failed: ' + status.error : 'Transferring ' + fmtBytes(sent) + ' of ' + fmtBytes(total) + ' to ' + destinationLabel + '…';
-        if (status.state === 'done' || status.state === 'error') break;
+        if (status.state === 'done') { uploadCompleted = true; uploadedName = status.name || uploadedName; break; }
+        if (status.state === 'error') break;
+      }
+      if (uploadCompleted) {
+        celebrateCompletion();
+        const pkgCleanupOk = await rarPkgDiscardPrepared();
+        const archiveCleanupOk = await rarPkgDiscardSession();
+        els.rarPkgReadyWrap.classList.add('is-complete');
+        els.rarPkgFileInfo.textContent = uploadedName + ' · FTP transfer complete to ' + destinationLabel + '.';
+        els.rarPkgDownloadLink.hidden = true;
+        els.rarPkgUploadBtn.hidden = true;
+        els.rarPkgTransferStatus.textContent = pkgCleanupOk && archiveCleanupOk
+          ? 'Transfer finished. Temporary extracted PKG and staged RAR copies were cleaned up. Choose “Process another RAR” when ready.'
+          : 'Transfer finished. Temporary files will be removed automatically by the helper cleanup. Choose “Process another RAR” when ready.';
       }
     } catch (err) { els.rarPkgTransferStatus.textContent = 'FTP transfer failed: ' + (err.message || String(err)); }
     finally { rarPkgUploadPoll = null; rarPkgRefreshControls(); }
