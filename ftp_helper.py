@@ -221,6 +221,16 @@ def rar_pkg_list_entries(path):
     return candidates
 
 
+def _bsdtar_escape_member_pattern(entry_name):
+    """Escape bsdtar's glob metacharacters so a listed name matches literally."""
+    escaped = []
+    for char in str(entry_name):
+        if char in "\\[]*?":
+            escaped.append("\\")
+        escaped.append(char)
+    return "".join(escaped)
+
+
 def rar_extract_pkg(archive_path, entry_name):
     """Extract exactly one existing PKG member to a generated temp path, without unpacking archive paths."""
     archive = Path(archive_path).resolve(strict=True)
@@ -234,7 +244,7 @@ def rar_extract_pkg(archive_path, entry_name):
     total = 0
     try:
         process = subprocess.Popen(
-            [_rar_bsdtar(), "-xOf", str(archive), "--", str(entry_name)],
+            [_rar_bsdtar(), "-xOf", str(archive), "--", _bsdtar_escape_member_pattern(entry_name)],
             stdout=subprocess.PIPE, stderr=stderr_file,
         )
         with output_path.open("wb") as output:

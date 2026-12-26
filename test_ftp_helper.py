@@ -313,6 +313,29 @@ class FTPRouteTests(unittest.TestCase):
             self.assertEqual(self.tree["data"]["pkg"]["Existing.pkg"], payload)
             self.assertEqual(status["sent"], len(payload))
 
+    def test_rar_extractor_escapes_bsdtar_glob_chars_in_pkg_member(self):
+        import io
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive = Path(temp_dir) / "fixture.rar"
+            archive.write_bytes(b"fixture")
+            commands = []
+            class FakeProcess:
+                def __init__(self, command, **_kwargs):
+                    commands.append(command)
+                    self.stdout = io.BytesIO(b"existing pkg payload")
+                def wait(self, timeout=None): return 0
+            member = "Catan_[9.00]_edition.pkg"
+            with patch.object(ftp_helper, "_rar_bsdtar", return_value="/fake/bsdtar"), \
+                 patch.object(ftp_helper.subprocess, "Popen", FakeProcess):
+                output_dir, output_path, size = ftp_helper.rar_extract_pkg(archive, member)
+            try:
+                self.assertEqual(commands[0][-1], r"Catan_\[9.00\]_edition.pkg")
+                self.assertEqual(output_path.read_bytes(), b"existing pkg payload")
+                self.assertEqual(size, len(b"existing pkg payload"))
+            finally:
+                import shutil
+                shutil.rmtree(output_dir, ignore_errors=True)
+
     def test_rar_existing_pkg_extract_download_and_cleanup_routes(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             archive = Path(temp_dir) / "fixture.rar"
