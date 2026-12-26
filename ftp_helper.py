@@ -189,25 +189,54 @@ def _rar_bsdtar():
     return candidate
 
 
-def rar_pkg_list_entries(path):
-    """List direct PKG file entries in a RAR; never extracts arbitrary archive paths."""
-    archive = Path(path).resolve(strict=True)
-    command = [_rar_bsdtar(), "-tf", str(archive)]
+def _rar_7zip_binary():
+    candidates = [shutil.which("7zz"), shutil.which("7z"), shutil.which("7za"),
+                  "/opt/homebrew/bin/7zz", "/opt/homebrew/bin/7z",
+                  "/usr/local/bin/7zz", "/usr/local/bin/7z"]
+    binary = next((value for value in candidates if value and Path(value).is_file()), "")
+    if not binary:
+        raise RuntimeError("Password-protected RARs need the 7-Zip command-line extractor. Install it on this Mac (Homebrew: brew install sevenzip), keep the password out of chat, then retry.")
+    return binary
+
+
+def _validate_rar_password(password):
+    value = str(password or "")
+    if any(char in value for char in ("\x00", "\r", "\n")) or len(value.encode("utf-8")) > 1024:
+        raise ValueError("The RAR password contains unsupported characters or is too long.")
+    return value
+
+
+def _rar_pkg_list_7zip(archive, password):
+    binary = _rar_7zip_binary()
     try:
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300, check=False)
+        result = subprocess.run([binary, "l", "-slt", "-p", str(archive)],
+                                input=(password + "\n").encode("utf-8"),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=300, check=False)
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("Listing the RAR took too long; the archive was not extracted.") from exc
+        raise RuntimeError("Listing the encrypted RAR with 7-Zip took too long.") from exc
+    output = result.stdout.decode("utf-8", "replace")
+    detail = (result.stderr.decode("utf-8", "replace") + "\n" + output[-1200:]).strip()
     if result.returncode:
-        detail = result.stderr.decode("utf-8", "replace")[-1200:].strip()
-        raise RuntimeError("Could not read this RAR archive with macOS bsdtar. It may be encrypted, split into volumes, damaged, or use an unsupported compression mode." + (" " + detail if detail else ""))
-    names = result.stdout.decode("utf-8", "replace").splitlines()
+        low = detail.lower()
+        if any(word in low for word in ("wrong password", "password is incorrect", "encrypted archive", "enter password")):
+            raise RuntimeError("7-Zip could not unlock this RAR. Check the password and try again.")
+        raise RuntimeError("7-Zip could not list this RAR. It may be damaged, unsupported, or have an incorrect password." + (" " + detail[-900:] if detail else ""))
     candidates = []
     seen = set()
-    for raw in names:
-        name = raw.strip().replace("\\", "/")
+    # 7-Zip technical listing uses blocks separated by dashed lines, with
+    # Path/Size/Attributes fields for each member.
+    for block in re.split(r"\r?\n-{5,}\r?\n", output):
+        fields = {}
+        for line in block.splitlines():
+            if " = " in line:
+                key, value = line.split(" = ", 1)
+                fields[key.strip()] = value.strip()
+        name = fields.get("Path", "").replace("\\", "/")
         if not name or name.endswith("/") or not name.lower().endswith(".pkg"):
             continue
-        # Only extract regular-looking package files to a generated temporary filename.
+        if fields.get("Attributes", "").startswith("D"):
+            continue
         base = name.rsplit("/", 1)[-1]
         if not base or base in (".", "..") or any(ord(ch) < 32 for ch in base):
             continue
@@ -221,6 +250,54 @@ def rar_pkg_list_entries(path):
     return candidates
 
 
+def rar_pkg_list_entries(path, password=""):
+    """List PKG entries with bsdtar, using 7-Zip when RAR encryption needs a password."""
+    archive = Path(path).resolve(strict=True)
+    password = _validate_rar_password(password)
+    if password:
+        return _rar_pkg_list_7zip(archive, password)
+    try:
+        bsdtar = _rar_bsdtar()
+    except RuntimeError:
+        return _rar_pkg_list_7zip(archive, "")
+    command = [bsdtar, "-tf", str(archive)]
+    try:
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Listing the RAR took too long; the archive was not extracted.") from exc
+    if not result.returncode:
+        names = result.stdout.decode("utf-8", "replace").splitlines()
+    else:
+        detail = result.stderr.decode("utf-8", "replace")[-1200:].strip()
+        # Try a locally installed 7-Zip as a fallback for formats libarchive
+        # cannot list. If it is password-protected, its prompt is answered with
+        # an empty line, then a specific password-required message is surfaced.
+        try:
+            candidates = _rar_pkg_list_7zip(archive, "")
+        except Exception as fallback_error:
+            low = (detail + " " + str(fallback_error)).lower()
+            if "encrypt" in low or "password" in low:
+                raise RuntimeError("This RAR is encrypted. macOS bsdtar cannot decrypt it. Enter its password above; password support uses the 7-Zip CLI. Install it if needed (Homebrew: brew install sevenzip).") from fallback_error
+            raise RuntimeError("Could not read this RAR with macOS bsdtar or 7-Zip. It may be damaged, split into volumes, or use an unsupported RAR variant." + (" " + detail if detail else "") + " " + (str(fallback_error) if str(fallback_error) else "")) from fallback_error
+        return candidates
+    candidates = []
+    seen = set()
+    for raw in names:
+        name = raw.strip().replace("\\", "/")
+        if not name or name.endswith("/") or not name.lower().endswith(".pkg"):
+            continue
+        base = name.rsplit("/", 1)[-1]
+        if not base or base in (".", "..") or any(ord(ch) < 32 for ch in base):
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append({"entry": name, "name": base})
+        if len(candidates) > 128:
+            raise ValueError("This archive contains more than 128 .pkg files. Reduce it to one archive with fewer package entries.")
+    return candidates
+
 def _bsdtar_escape_member_pattern(entry_name):
     """Escape bsdtar's glob metacharacters so a listed name matches literally."""
     escaped = []
@@ -231,22 +308,21 @@ def _bsdtar_escape_member_pattern(entry_name):
     return "".join(escaped)
 
 
-def rar_extract_pkg(archive_path, entry_name):
-    """Extract exactly one existing PKG member to a generated temp path, without unpacking archive paths."""
-    archive = Path(archive_path).resolve(strict=True)
-    if not str(entry_name).lower().endswith(".pkg") or "\x00" in str(entry_name):
-        raise ValueError("Select a listed .pkg entry from the chosen RAR.")
-    temp_dir = Path(tempfile.mkdtemp(prefix="nebula-rar-pkg-"))
-    safe_name = Path(str(entry_name).replace("\\", "/")).name
-    safe_name = clean_name(safe_name)
-    output_path = temp_dir / safe_name
+def _rar_extract_with_7zip(archive, entry_name, output_path, password):
+    binary = _rar_7zip_binary()
     stderr_file = tempfile.TemporaryFile()
     total = 0
+    process = None
     try:
         process = subprocess.Popen(
-            [_rar_bsdtar(), "-xOf", str(archive), "--", _bsdtar_escape_member_pattern(entry_name)],
-            stdout=subprocess.PIPE, stderr=stderr_file,
+            [binary, "e", "-so", "-spd", "-p", str(archive), str(entry_name)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr_file,
         )
+        try:
+            process.stdin.write((password + "\n").encode("utf-8"))
+            process.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
         with output_path.open("wb") as output:
             while True:
                 block = process.stdout.read(1024 * 1024)
@@ -254,28 +330,91 @@ def rar_extract_pkg(archive_path, entry_name):
                     break
                 total += len(block)
                 if total > RAR_PKG_MAX_BYTES:
-                    process.kill()
-                    process.wait()
+                    process.kill(); process.wait()
                     raise ValueError("The extracted package exceeds the 100 GiB safety limit.")
                 output.write(block)
         try:
             return_code = process.wait(timeout=600)
         except subprocess.TimeoutExpired as exc:
-            process.kill()
-            process.wait()
-            raise RuntimeError("Extracting the selected PKG took too long; the temporary output was discarded.") from exc
+            process.kill(); process.wait()
+            raise RuntimeError("Extracting the selected PKG with 7-Zip took too long; the temporary output was discarded.") from exc
         if return_code:
             stderr_file.seek(0)
             detail = stderr_file.read()[-1200:].decode("utf-8", "replace").strip()
-            raise RuntimeError("Could not extract the selected PKG from the RAR." + (" " + detail if detail else ""))
+            low = detail.lower()
+            if any(word in low for word in ("wrong password", "password is incorrect", "encrypted", "enter password")):
+                raise RuntimeError("7-Zip could not unlock this RAR. Check the password and try again.")
+            raise RuntimeError("7-Zip could not extract the selected PKG." + (" " + detail if detail else ""))
         if total <= 0:
             raise ValueError("The selected .pkg entry was empty.")
-        return temp_dir, output_path, total
+        return total
+    finally:
+        if process is not None and process.poll() is None:
+            process.kill()
+            process.wait()
+        stderr_file.close()
+
+
+def rar_extract_pkg(archive_path, entry_name, password=""):
+    """Extract one listed PKG member without unpacking arbitrary archive paths."""
+    archive = Path(archive_path).resolve(strict=True)
+    password = _validate_rar_password(password)
+    if not str(entry_name).lower().endswith(".pkg") or "\x00" in str(entry_name):
+        raise ValueError("Select a listed .pkg entry from the chosen RAR.")
+    temp_dir = Path(tempfile.mkdtemp(prefix="nebula-rar-pkg-"))
+    safe_name = Path(str(entry_name).replace("\\", "/")).name
+    safe_name = clean_name(safe_name)
+    output_path = temp_dir / safe_name
+    try:
+        if password:
+            total = _rar_extract_with_7zip(archive, entry_name, output_path, password)
+            return temp_dir, output_path, total
+        try:
+            bsdtar = _rar_bsdtar()
+        except RuntimeError:
+            total = _rar_extract_with_7zip(archive, entry_name, output_path, "")
+            return temp_dir, output_path, total
+        stderr_file = tempfile.TemporaryFile()
+        total = 0
+        try:
+            process = subprocess.Popen(
+                [bsdtar, "-xOf", str(archive), "--", _bsdtar_escape_member_pattern(entry_name)],
+                stdout=subprocess.PIPE, stderr=stderr_file,
+            )
+            with output_path.open("wb") as output:
+                while True:
+                    block = process.stdout.read(1024 * 1024)
+                    if not block:
+                        break
+                    total += len(block)
+                    if total > RAR_PKG_MAX_BYTES:
+                        process.kill(); process.wait()
+                        raise ValueError("The extracted package exceeds the 100 GiB safety limit.")
+                    output.write(block)
+            try:
+                return_code = process.wait(timeout=600)
+            except subprocess.TimeoutExpired as exc:
+                process.kill(); process.wait()
+                raise RuntimeError("Extracting the selected PKG took too long; the temporary output was discarded.") from exc
+            if not return_code and total > 0:
+                return temp_dir, output_path, total
+            stderr_file.seek(0)
+            detail = stderr_file.read()[-1200:].decode("utf-8", "replace").strip()
+            try:
+                # 7-Zip handles encrypted RAR members and some variants which
+                # libarchive can list but cannot decompress.
+                total = _rar_extract_with_7zip(archive, entry_name, output_path, "")
+                return temp_dir, output_path, total
+            except Exception as fallback_error:
+                low = (detail + " " + str(fallback_error)).lower()
+                if "encrypt" in low or "password" in low or "wrong password" in low:
+                    raise RuntimeError("This RAR member is encrypted. Enter the archive password above; macOS bsdtar cannot decrypt it, so the 7-Zip command-line extractor is required (Homebrew: brew install sevenzip).") from fallback_error
+                raise RuntimeError("Could not extract the selected PKG from the RAR." + (" " + detail if detail else "") + (" " + str(fallback_error) if str(fallback_error) else "")) from fallback_error
+        finally:
+            stderr_file.close()
     except Exception:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
-    finally:
-        stderr_file.close()
 
 
 def cleanup_rar_pkg_sessions():
@@ -1117,13 +1256,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         raise ValueError(f"RAR upload is incomplete ({item['written']} of {item['expected']} bytes).")
                     item["expires"] = time.time() + RAR_PKG_SESSION_TTL_SECONDS
                     archive_path, archive_name, temp_dir = item["path"], item["name"], item["tempDir"]
+                password = _validate_rar_password(data.get("password", ""))
                 try:
-                    candidates = rar_pkg_list_entries(archive_path)
+                    candidates = rar_pkg_list_entries(archive_path, password)
                     if not candidates:
                         raise ValueError("No existing .pkg files were found inside that RAR. This tool only extracts an existing PKG; it does not build or re-sign packages from game files.")
-                except Exception:
-                    with LOCK: RAR_PKG_ARCHIVES.pop(ident, None)
-                    shutil.rmtree(temp_dir, ignore_errors=True)
+                except Exception as exc:
+                    # Keep the staged archive available so the user can enter a
+                    # password and retry the scan without uploading a large RAR again.
+                    if isinstance(exc, ValueError) and str(exc).startswith("No existing .pkg files"):
+                        with LOCK: RAR_PKG_ARCHIVES.pop(ident, None)
+                        shutil.rmtree(temp_dir, ignore_errors=True)
+                    else:
+                        with LOCK:
+                            if ident in RAR_PKG_ARCHIVES:
+                                RAR_PKG_ARCHIVES[ident]["expires"] = time.time() + RAR_PKG_SESSION_TTL_SECONDS
                     raise
                 session_id = secrets.token_urlsafe(32)
                 with LOCK:
@@ -1159,6 +1306,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if parsed.path == "/api/rar-pkg/prepare":
                 data = json.loads(self._body().decode("utf-8"))
                 session_id = str(data.get("sessionId", ""))
+                password = _validate_rar_password(data.get("password", ""))
                 try: index = int(data.get("index", -1))
                 except (TypeError, ValueError) as exc: raise ValueError("Choose a listed PKG entry.") from exc
                 with LOCK:
@@ -1170,7 +1318,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if index < 0 or index >= len(candidates): raise ValueError("Choose a listed PKG entry.")
                     archive_path = session["archive"]
                     candidate = dict(candidates[index])
-                temp_dir, output_path, size = rar_extract_pkg(archive_path, candidate["entry"])
+                temp_dir, output_path, size = rar_extract_pkg(archive_path, candidate["entry"], password)
                 ident = secrets.token_urlsafe(32)
                 with LOCK:
                     RAR_PKG_FILES[ident] = {"path": str(output_path), "tempDir": str(temp_dir),

@@ -290,6 +290,32 @@ class FTPRouteTests(unittest.TestCase):
             Path(session["tempDir"]).rmdir()
             ftp_helper.RAR_PKG_SESSIONS.pop(result["sessionId"])
 
+    def test_encrypted_rar_scan_can_retry_password_without_reuploading_archive(self):
+        from urllib.error import HTTPError
+        passwords = []
+        def fake_list(_archive, password=""):
+            passwords.append(password)
+            if password != "test-pass": raise RuntimeError("RAR is encrypted; retry with a password")
+            return [{"entry": "Ready.pkg", "name": "Ready.pkg"}]
+        with (
+            patch.object(ftp_helper, "rar_pkg_list_entries", side_effect=fake_list),
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
+            payload = b"synthetic archive transfer"
+            begun = self.post("/api/rar-pkg/archive/begin", {"name": "locked.rar", "size": len(payload)})
+            self.post_raw("/api/rar-pkg/archive/chunk?id=" + begun["id"], payload)
+            request = Request(self.url + "/api/rar-pkg/archive/finish", data=json.dumps({"id": begun["id"], "password": ""}).encode(),
+                              method="POST", headers={"Content-Type": "application/json", "X-Nebula-Token": ftp_helper.TOKEN})
+            with self.assertRaises(HTTPError): urlopen(request, timeout=3)
+            self.assertTrue(Path(ftp_helper.RAR_PKG_ARCHIVES[begun["id"]]["path"]).exists())
+            result = self.post("/api/rar-pkg/archive/finish", {"id": begun["id"], "password": "test-pass"})
+            self.assertEqual(passwords, ["", "test-pass"])
+            session = ftp_helper.RAR_PKG_SESSIONS[result["sessionId"]]
+            self.assertEqual(result["candidates"][0]["name"], "Ready.pkg")
+            import shutil
+            shutil.rmtree(session["tempDir"], ignore_errors=True)
+            ftp_helper.RAR_PKG_SESSIONS.pop(result["sessionId"])
+
     def test_rar_pkg_ftp_upload_streams_exact_bytes_to_selected_segments(self):
         import time
         self.tree = {"data": {"pkg": {}}}
@@ -312,6 +338,52 @@ class FTPRouteTests(unittest.TestCase):
             self.assertEqual(status["state"], "done", status.get("error"))
             self.assertEqual(self.tree["data"]["pkg"]["Existing.pkg"], payload)
             self.assertEqual(status["sent"], len(payload))
+
+    def test_7zip_password_listing_sends_password_on_stdin_not_process_args(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive = Path(temp_dir) / "encrypted.rar"
+            archive.write_bytes(b"fixture")
+            output = (b"Listing archive: encrypted.rar\n\n----------\n"
+                      b"Path = folder/Existing.pkg\nSize = 123\nEncrypted = +\n"
+                      b"Attributes = A\n\n----------\n")
+            observed = []
+            def fake_run(command, **kwargs):
+                observed.append((command, kwargs))
+                return SimpleNamespace(returncode=0, stdout=output, stderr=b"")
+            with patch.object(ftp_helper, "_rar_7zip_binary", return_value="/fake/7zz"), \
+                 patch.object(ftp_helper.subprocess, "run", side_effect=fake_run):
+                candidates = ftp_helper.rar_pkg_list_entries(archive, "synthetic-password")
+            self.assertEqual(candidates, [{"entry": "folder/Existing.pkg", "name": "Existing.pkg"}])
+            command, kwargs = observed[0]
+            self.assertNotIn("synthetic-password", command)
+            self.assertIn(b"synthetic-password\n", kwargs["input"])
+
+    def test_7zip_member_extract_streams_password_on_stdin(self):
+        import io
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive = Path(temp_dir) / "fixture.rar"
+            archive.write_bytes(b"fixture")
+            commands = []
+            class FakeProcess:
+                def __init__(self, command, **_kwargs):
+                    commands.append(command)
+                    self.stdin = io.BytesIO()
+                    self.stdout = io.BytesIO(b"decrypted pkg payload")
+                def wait(self, timeout=None): return 0
+                def poll(self): return 0
+                def kill(self): pass
+            with patch.object(ftp_helper, "_rar_7zip_binary", return_value="/fake/7zz"), \
+                 patch.object(ftp_helper.subprocess, "Popen", FakeProcess):
+                output_dir, output_path, size = ftp_helper.rar_extract_pkg(archive, "Existing.pkg", "synthetic-password")
+            try:
+                self.assertNotIn("synthetic-password", commands[0])
+                self.assertIn("-spd", commands[0])
+                self.assertEqual(output_path.read_bytes(), b"decrypted pkg payload")
+                self.assertEqual(size, len(b"decrypted pkg payload"))
+            finally:
+                import shutil
+                shutil.rmtree(output_dir, ignore_errors=True)
 
     def test_rar_extractor_escapes_bsdtar_glob_chars_in_pkg_member(self):
         import io
@@ -344,7 +416,7 @@ class FTPRouteTests(unittest.TestCase):
             extract_dir.mkdir()
             extracted = extract_dir / "Existing.pkg"
             payload = b"PKG bytes stay exactly the same\x00\xff"
-            def fake_extract(_archive, _entry):
+            def fake_extract(_archive, _entry, _password=""):
                 extracted.write_bytes(payload)
                 return extract_dir, extracted, len(payload)
             with (
