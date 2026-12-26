@@ -219,6 +219,14 @@ class FTPRouteTests(unittest.TestCase):
         self.previous_local_files = ftp_helper.LOCAL_OUTPUT_FILES
         self.previous_download_tickets = ftp_helper.DOWNLOAD_TICKETS
         self.previous_remote_pkg_servers = ftp_helper.REMOTE_PKG_SERVERS
+        self.previous_rar_pkg_sessions = ftp_helper.RAR_PKG_SESSIONS
+        self.previous_rar_pkg_archives = ftp_helper.RAR_PKG_ARCHIVES
+        self.previous_rar_pkg_files = ftp_helper.RAR_PKG_FILES
+        self.previous_rar_pkg_uploads = ftp_helper.RAR_PKG_UPLOADS
+        ftp_helper.RAR_PKG_SESSIONS = {}
+        ftp_helper.RAR_PKG_ARCHIVES = {}
+        ftp_helper.RAR_PKG_FILES = {}
+        ftp_helper.RAR_PKG_UPLOADS = {}
         ftp_helper.LOCAL_OUTPUT_SESSIONS = {}
         ftp_helper.LOCAL_OUTPUT_FILES = {}
         ftp_helper.DOWNLOAD_TICKETS = {}
@@ -249,6 +257,10 @@ class FTPRouteTests(unittest.TestCase):
         ftp_helper.LOCAL_OUTPUT_SESSIONS = self.previous_local_sessions
         ftp_helper.DOWNLOAD_TICKETS = self.previous_download_tickets
         ftp_helper.REMOTE_PKG_SERVERS = self.previous_remote_pkg_servers
+        ftp_helper.RAR_PKG_SESSIONS = self.previous_rar_pkg_sessions
+        ftp_helper.RAR_PKG_ARCHIVES = self.previous_rar_pkg_archives
+        ftp_helper.RAR_PKG_FILES = self.previous_rar_pkg_files
+        ftp_helper.RAR_PKG_UPLOADS = self.previous_rar_pkg_uploads
         ftp_helper.CONFIG = self.previous_config
 
     def post(self, path, payload):
@@ -262,6 +274,70 @@ class FTPRouteTests(unittest.TestCase):
                           headers={"Content-Type": "application/octet-stream", "X-Nebula-Token": ftp_helper.TOKEN})
         with urlopen(request, timeout=3) as response:
             return json.loads(response.read())
+
+    def test_rar_archive_dragdrop_staging_and_entry_listing(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive_bytes = b"synthetic archive bytes for mocked listing"
+            with patch.object(ftp_helper, "rar_pkg_list_entries", return_value=[{"entry": "pkg/Ready.pkg", "name": "Ready.pkg"}]):
+                begun = self.post("/api/rar-pkg/archive/begin", {"name": "drop.rar", "size": len(archive_bytes)})
+                self.post_raw("/api/rar-pkg/archive/chunk?id=" + begun["id"], archive_bytes)
+                result = self.post("/api/rar-pkg/archive/finish", {"id": begun["id"]})
+            session = ftp_helper.RAR_PKG_SESSIONS[result["sessionId"]]
+            self.assertEqual(Path(session["archive"]).read_bytes(), archive_bytes)
+            self.assertEqual(result["candidates"][0]["name"], "Ready.pkg")
+            self.assertTrue(Path(session["tempDir"]).is_dir())
+            Path(session["archive"]).unlink()
+            Path(session["tempDir"]).rmdir()
+            ftp_helper.RAR_PKG_SESSIONS.pop(result["sessionId"])
+
+    def test_rar_pkg_ftp_upload_streams_exact_bytes_to_selected_segments(self):
+        import time
+        self.tree = {"data": {"pkg": {}}}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            pkg_path = Path(temp_dir) / "Existing.pkg"
+            payload = b"unchanged package data\x00\r\n\xff"
+            pkg_path.write_bytes(payload)
+            ticket = "test-ticket"
+            ftp_helper.RAR_PKG_FILES[ticket] = {"path": str(pkg_path), "name": "Existing.pkg",
+                                                   "size": len(payload), "expires": time.time() + 60}
+            result = self.post("/api/rar-pkg/ftp-upload", {"ticket": ticket, "segments": ["data", "pkg"]})
+            for _ in range(50):
+                request = Request(self.url + "/api/rar-pkg/upload/status?id=" + result["uploadId"],
+                                  headers={"X-Nebula-Token": ftp_helper.TOKEN})
+                with urlopen(request, timeout=3) as response:
+                    status = json.loads(response.read())
+                if status["state"] in ("done", "error"):
+                    break
+                time.sleep(0.02)
+            self.assertEqual(status["state"], "done", status.get("error"))
+            self.assertEqual(self.tree["data"]["pkg"]["Existing.pkg"], payload)
+            self.assertEqual(status["sent"], len(payload))
+
+    def test_rar_existing_pkg_extract_download_and_cleanup_routes(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive = Path(temp_dir) / "fixture.rar"
+            archive.write_bytes(b"not opened; picker/listing are mocked")
+            extract_dir = Path(temp_dir) / "extracted"
+            extract_dir.mkdir()
+            extracted = extract_dir / "Existing.pkg"
+            payload = b"PKG bytes stay exactly the same\x00\xff"
+            def fake_extract(_archive, _entry):
+                extracted.write_bytes(payload)
+                return extract_dir, extracted, len(payload)
+            with (
+                patch.object(ftp_helper, "choose_rar_archive", return_value=archive),
+                patch.object(ftp_helper, "rar_pkg_list_entries", return_value=[{"entry": "folder/Existing.pkg", "name": "Existing.pkg"}]),
+                patch.object(ftp_helper, "rar_extract_pkg", side_effect=fake_extract),
+            ):
+                selected = self.post("/api/rar-pkg/select", {})
+                self.assertEqual(selected["candidates"][0]["name"], "Existing.pkg")
+                prepared = self.post("/api/rar-pkg/prepare", {"sessionId": selected["sessionId"], "index": 0})
+                self.assertEqual(prepared["size"], len(payload))
+                with urlopen(self.url + prepared["downloadUrl"], timeout=3) as response:
+                    self.assertEqual(response.read(), payload)
+                    self.assertIn("attachment", response.headers["Content-Disposition"])
+                self.post("/api/rar-pkg/cleanup", {"ticket": prepared["ticket"]})
+                self.assertFalse(extract_dir.exists())
 
     def test_connect_route_preserves_exact_start_path(self):
         seen = []

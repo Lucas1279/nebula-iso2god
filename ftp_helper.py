@@ -41,6 +41,13 @@ DOWNLOAD_TICKET_TTL_SECONDS = 5 * 60
 REMOTE_PKG_SERVERS = {}
 REMOTE_PKG_SERVER_IDLE_TTL_SECONDS = 6 * 60 * 60
 REMOTE_PKG_FILE_MAX_BYTES = 100 * 1024 * 1024 * 1024
+RAR_PKG_MAX_BYTES = 100 * 1024 * 1024 * 1024
+RAR_PKG_SESSION_TTL_SECONDS = 60 * 60
+RAR_PKG_SESSIONS = {}
+RAR_PKG_ARCHIVES = {}
+RAR_PKG_FILES = {}
+RAR_PKG_UPLOADS = {}
+RAR_PKG_ARCHIVE_MAX_BYTES = 100 * 1024 * 1024 * 1024
 
 
 def send_json(handler, status, obj):
@@ -152,6 +159,179 @@ def _order_remote_pkg_files(paths):
     if total > REMOTE_PKG_FILE_MAX_BYTES:
         raise ValueError("The combined package pieces exceed the 100 GiB limit.")
     return [path for _index, path in indexed]
+
+
+def choose_rar_archive():
+    """Select one local RAR archive on macOS without copying it into a browser buffer."""
+    if not mac_local_folder_picker_available():
+        raise RuntimeError("RAR-to-PKG extraction requires the macOS local helper.")
+    script = 'POSIX path of (choose file with prompt "Choose a RAR archive that contains an existing PKG")'
+    result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=300)
+    if result.returncode:
+        detail = (result.stderr or result.stdout or "").strip()
+        if "-128" in detail or "User canceled" in detail or "user canceled" in detail:
+            return None
+        raise RuntimeError(detail or "The macOS file picker failed.")
+    raw_path = result.stdout.strip()
+    if not raw_path:
+        return None
+    path = Path(raw_path).expanduser().resolve(strict=True)
+    if not path.is_file() or path.suffix.lower() != ".rar":
+        raise ValueError("Choose one .rar file. Split-volume archives are not supported by this tool.")
+    return path
+
+
+def _rar_bsdtar():
+    candidates = [shutil.which("bsdtar"), "/opt/homebrew/bin/bsdtar", "/usr/local/bin/bsdtar", "/usr/bin/bsdtar"]
+    candidate = next((value for value in candidates if value and Path(value).is_file()), "")
+    if not candidate:
+        raise RuntimeError("The Mac bsdtar/libarchive extractor was not found. Install libarchive (for example, with Homebrew: brew install libarchive) and retry. Password-protected or unsupported RAR variants may still need manual extraction.")
+    return candidate
+
+
+def rar_pkg_list_entries(path):
+    """List direct PKG file entries in a RAR; never extracts arbitrary archive paths."""
+    archive = Path(path).resolve(strict=True)
+    command = [_rar_bsdtar(), "-tf", str(archive)]
+    try:
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Listing the RAR took too long; the archive was not extracted.") from exc
+    if result.returncode:
+        detail = result.stderr.decode("utf-8", "replace")[-1200:].strip()
+        raise RuntimeError("Could not read this RAR archive with macOS bsdtar. It may be encrypted, split into volumes, damaged, or use an unsupported compression mode." + (" " + detail if detail else ""))
+    names = result.stdout.decode("utf-8", "replace").splitlines()
+    candidates = []
+    seen = set()
+    for raw in names:
+        name = raw.strip().replace("\\", "/")
+        if not name or name.endswith("/") or not name.lower().endswith(".pkg"):
+            continue
+        # Only extract regular-looking package files to a generated temporary filename.
+        base = name.rsplit("/", 1)[-1]
+        if not base or base in (".", "..") or any(ord(ch) < 32 for ch in base):
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append({"entry": name, "name": base})
+        if len(candidates) > 128:
+            raise ValueError("This archive contains more than 128 .pkg files. Reduce it to one archive with fewer package entries.")
+    return candidates
+
+
+def rar_extract_pkg(archive_path, entry_name):
+    """Extract exactly one existing PKG member to a generated temp path, without unpacking archive paths."""
+    archive = Path(archive_path).resolve(strict=True)
+    if not str(entry_name).lower().endswith(".pkg") or "\x00" in str(entry_name):
+        raise ValueError("Select a listed .pkg entry from the chosen RAR.")
+    temp_dir = Path(tempfile.mkdtemp(prefix="nebula-rar-pkg-"))
+    safe_name = Path(str(entry_name).replace("\\", "/")).name
+    safe_name = clean_name(safe_name)
+    output_path = temp_dir / safe_name
+    stderr_file = tempfile.TemporaryFile()
+    total = 0
+    try:
+        process = subprocess.Popen(
+            [_rar_bsdtar(), "-xOf", str(archive), "--", str(entry_name)],
+            stdout=subprocess.PIPE, stderr=stderr_file,
+        )
+        with output_path.open("wb") as output:
+            while True:
+                block = process.stdout.read(1024 * 1024)
+                if not block:
+                    break
+                total += len(block)
+                if total > RAR_PKG_MAX_BYTES:
+                    process.kill()
+                    process.wait()
+                    raise ValueError("The extracted package exceeds the 100 GiB safety limit.")
+                output.write(block)
+        try:
+            return_code = process.wait(timeout=600)
+        except subprocess.TimeoutExpired as exc:
+            process.kill()
+            process.wait()
+            raise RuntimeError("Extracting the selected PKG took too long; the temporary output was discarded.") from exc
+        if return_code:
+            stderr_file.seek(0)
+            detail = stderr_file.read()[-1200:].decode("utf-8", "replace").strip()
+            raise RuntimeError("Could not extract the selected PKG from the RAR." + (" " + detail if detail else ""))
+        if total <= 0:
+            raise ValueError("The selected .pkg entry was empty.")
+        return temp_dir, output_path, total
+    except Exception:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    finally:
+        stderr_file.close()
+
+
+def cleanup_rar_pkg_sessions():
+    now = time.time()
+    with LOCK:
+        expired_sessions = [key for key, value in RAR_PKG_SESSIONS.items() if value.get("expires", 0) <= now]
+        expired_archives = [key for key, value in RAR_PKG_ARCHIVES.items() if value.get("expires", 0) <= now]
+        active_tickets = {value.get("ticket") for value in RAR_PKG_UPLOADS.values()
+                          if value.get("state") in ("connecting", "uploading")}
+        expired_files = [key for key, value in RAR_PKG_FILES.items()
+                         if value.get("expires", 0) <= now and key not in active_tickets]
+        expired_uploads = [key for key, value in RAR_PKG_UPLOADS.items()
+                           if value.get("state") in ("done", "error") and value.get("finished", 0) + RAR_PKG_SESSION_TTL_SECONDS <= now]
+        sessions = [RAR_PKG_SESSIONS.pop(key) for key in expired_sessions]
+        archives = [RAR_PKG_ARCHIVES.pop(key) for key in expired_archives]
+        for key in expired_uploads:
+            RAR_PKG_UPLOADS.pop(key, None)
+        files = [RAR_PKG_FILES.pop(key) for key in expired_files]
+    for item in sessions + archives + files:
+        directory = item.get("tempDir")
+        if directory:
+            shutil.rmtree(directory, ignore_errors=True)
+
+
+def rar_pkg_upload_worker(upload_id, local_path, config, destination_segments):
+    try:
+        ftp = ftp_login(config)
+        try:
+            ftp_cwd(ftp, config, destination_segments[:-1])
+            filename = clean_name(destination_segments[-1])
+            try:
+                existing = ftp.nlst()
+                if any(str(item).rstrip("/").rsplit("/", 1)[-1].casefold() == filename.casefold() for item in existing):
+                    raise ValueError("A same-named remote item already exists. Choose another name or remove it yourself before retrying; nothing was overwritten.")
+            except ftplib.error_perm:
+                # Some minimal console FTP servers do not support NLST; refuse to
+                # risk an unintentional overwrite when existence cannot be checked.
+                raise RuntimeError("The PS4 FTP server cannot list the destination to check for filename collisions; choose a different folder or use the PS4 FTP manager first.")
+            sent = 0
+            expected = Path(local_path).stat().st_size
+            def report(block):
+                nonlocal sent
+                sent += len(block)
+                with LOCK:
+                    item = RAR_PKG_UPLOADS.get(upload_id)
+                    if item:
+                        item["sent"] = sent
+                        item["state"] = "uploading"
+            with Path(local_path).open("rb") as source:
+                ftp.storbinary("STOR " + filename, source, blocksize=1024 * 1024, callback=report)
+            with LOCK:
+                item = RAR_PKG_UPLOADS.get(upload_id)
+                if item:
+                    item["sent"] = expected
+                    item["state"] = "done"
+                    item["finished"] = time.time()
+        finally:
+            try: ftp.quit()
+            except Exception: pass
+    except Exception as exc:
+        with LOCK:
+            item = RAR_PKG_UPLOADS.get(upload_id)
+            if item:
+                item["state"] = "error"
+                item["error"] = str(exc) or exc.__class__.__name__
+                item["finished"] = time.time()
 
 
 def choose_remote_pkg_files():
@@ -747,6 +927,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/api/rar-pkg/file/"):
+            ident = urllib.parse.unquote(parsed.path.rsplit("/", 1)[-1])
+            with LOCK:
+                item = RAR_PKG_FILES.get(ident)
+                item = dict(item) if item else None
+            if not item or item.get("expires", 0) <= time.time() or not Path(item.get("path", "")).is_file():
+                return send_json(self, 404, {"error": "This extracted package download expired. Select the RAR and prepare the PKG again."})
+            path = Path(item["path"])
+            name = clean_name(item["name"])
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(path.stat().st_size))
+            fallback_name = "".join(ch if ch.isascii() and 32 <= ord(ch) < 127 and ch not in ('\"', "\\") else "_" for ch in name) or "package.pkg"
+            encoded_name = urllib.parse.quote(name, safe="")
+            self.send_header("Content-Disposition", f"attachment; filename=\"{fallback_name}\"; filename*=UTF-8''{encoded_name}")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            try:
+                with path.open("rb") as source:
+                    shutil.copyfileobj(source, self.wfile, length=1024 * 1024)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                self.close_connection = True
+            return
         if parsed.path.startswith("/api/fs/download-file/"):
             ident = urllib.parse.unquote(parsed.path.rsplit("/", 1)[-1])
             now = time.time()
@@ -791,6 +995,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return send_json(self, 200, {"token": TOKEN, "localFolderPickerAvailable": mac_local_folder_picker_available()})
         if parsed.path == "/api/status":
             return send_json(self, 200, {"connected": CONFIG is not None})
+        if parsed.path == "/api/rar-pkg/upload/status":
+            if not self._authorized():
+                return
+            ident = urllib.parse.parse_qs(parsed.query).get("id", [""])[0]
+            with LOCK:
+                item = RAR_PKG_UPLOADS.get(ident)
+                if not item:
+                    return send_json(self, 404, {"error": "No RAR package FTP upload status exists."})
+                status = {key: item.get(key) for key in ("state", "sent", "expected", "name", "error")}
+            return send_json(self, 200, status)
         if parsed.path == "/api/file/status":
             if not self._authorized():
                 return
@@ -848,6 +1062,155 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         parsed = urllib.parse.urlparse(self.path)
         try:
+            if parsed.path == "/api/rar-pkg/archive/begin":
+                data = json.loads(self._body().decode("utf-8"))
+                name = clean_name(data.get("name", ""))
+                try: expected = int(data.get("size", -1))
+                except (TypeError, ValueError) as exc: raise ValueError("Invalid RAR file size.") from exc
+                if Path(name).suffix.lower() != ".rar": raise ValueError("Choose one .rar archive.")
+                if expected <= 0 or expected > RAR_PKG_ARCHIVE_MAX_BYTES:
+                    raise ValueError("RAR archive must be larger than 0 bytes and no larger than 100 GiB.")
+                temp_dir = Path(tempfile.mkdtemp(prefix="nebula-rar-archive-"))
+                archive_path = temp_dir / "source.rar"
+                archive_path.touch()
+                ident = secrets.token_urlsafe(24)
+                with LOCK:
+                    RAR_PKG_ARCHIVES[ident] = {"path": str(archive_path), "tempDir": str(temp_dir),
+                                               "name": name, "expected": expected, "written": 0,
+                                               "expires": time.time() + RAR_PKG_SESSION_TTL_SECONDS}
+                return send_json(self, 200, {"id": ident, "chunkBytes": 4 * 1024 * 1024})
+
+            if parsed.path == "/api/rar-pkg/archive/chunk":
+                ident = urllib.parse.parse_qs(parsed.query).get("id", [""])[0]
+                body = self._body()
+                with LOCK:
+                    item = RAR_PKG_ARCHIVES.get(ident)
+                    if not item or item.get("expires", 0) <= time.time():
+                        raise ValueError("The RAR upload expired; choose the archive again.")
+                    if item["written"] + len(body) > item["expected"]:
+                        raise ValueError("Received more RAR bytes than expected.")
+                    with open(item["path"], "ab") as output:
+                        output.write(body)
+                    item["written"] += len(body)
+                    item["expires"] = time.time() + RAR_PKG_SESSION_TTL_SECONDS
+                    written = item["written"]
+                return send_json(self, 200, {"written": written})
+
+            if parsed.path == "/api/rar-pkg/archive/finish":
+                data = json.loads(self._body().decode("utf-8"))
+                ident = str(data.get("id", ""))
+                with LOCK:
+                    item = RAR_PKG_ARCHIVES.get(ident)
+                    if not item or item.get("expires", 0) <= time.time():
+                        raise ValueError("The RAR upload expired; choose the archive again.")
+                    if item["written"] != item["expected"]:
+                        raise ValueError(f"RAR upload is incomplete ({item['written']} of {item['expected']} bytes).")
+                    item["expires"] = time.time() + RAR_PKG_SESSION_TTL_SECONDS
+                    archive_path, archive_name, temp_dir = item["path"], item["name"], item["tempDir"]
+                try:
+                    candidates = rar_pkg_list_entries(archive_path)
+                    if not candidates:
+                        raise ValueError("No existing .pkg files were found inside that RAR. This tool only extracts an existing PKG; it does not build or re-sign packages from game files.")
+                except Exception:
+                    with LOCK: RAR_PKG_ARCHIVES.pop(ident, None)
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+                    raise
+                session_id = secrets.token_urlsafe(32)
+                with LOCK:
+                    RAR_PKG_ARCHIVES.pop(ident, None)
+                    RAR_PKG_SESSIONS[session_id] = {"archive": archive_path, "archiveName": archive_name,
+                                                    "tempDir": temp_dir, "candidates": candidates,
+                                                    "expires": time.time() + RAR_PKG_SESSION_TTL_SECONDS}
+                return send_json(self, 200, {"ok": True, "sessionId": session_id,
+                                             "archiveName": archive_name, "candidates": candidates})
+
+            if parsed.path == "/api/rar-pkg/archive/abort":
+                data = json.loads(self._body().decode("utf-8") or "{}")
+                ident = str(data.get("id", ""))
+                with LOCK: item = RAR_PKG_ARCHIVES.pop(ident, None)
+                if item: shutil.rmtree(item.get("tempDir", ""), ignore_errors=True)
+                return send_json(self, 200, {"ok": True, "removed": bool(item)})
+
+            if parsed.path == "/api/rar-pkg/select":
+                json.loads(self._body().decode("utf-8") or "{}")
+                archive = choose_rar_archive()
+                if archive is None:
+                    return send_json(self, 200, {"cancelled": True})
+                candidates = rar_pkg_list_entries(archive)
+                if not candidates:
+                    raise ValueError("No existing .pkg files were found inside that RAR. This tool only extracts an existing PKG; it does not build or re-sign packages from game files.")
+                ident = secrets.token_urlsafe(32)
+                with LOCK:
+                    RAR_PKG_SESSIONS[ident] = {"archive": str(archive), "candidates": candidates,
+                                               "expires": time.time() + RAR_PKG_SESSION_TTL_SECONDS}
+                return send_json(self, 200, {"cancelled": False, "sessionId": ident,
+                                             "archiveName": archive.name, "candidates": candidates})
+
+            if parsed.path == "/api/rar-pkg/prepare":
+                data = json.loads(self._body().decode("utf-8"))
+                session_id = str(data.get("sessionId", ""))
+                try: index = int(data.get("index", -1))
+                except (TypeError, ValueError) as exc: raise ValueError("Choose a listed PKG entry.") from exc
+                with LOCK:
+                    session = RAR_PKG_SESSIONS.get(session_id)
+                    if not session or session.get("expires", 0) <= time.time():
+                        RAR_PKG_SESSIONS.pop(session_id, None)
+                        raise ValueError("The RAR selection expired; choose the archive again.")
+                    candidates = session["candidates"]
+                    if index < 0 or index >= len(candidates): raise ValueError("Choose a listed PKG entry.")
+                    archive_path = session["archive"]
+                    candidate = dict(candidates[index])
+                temp_dir, output_path, size = rar_extract_pkg(archive_path, candidate["entry"])
+                ident = secrets.token_urlsafe(32)
+                with LOCK:
+                    RAR_PKG_FILES[ident] = {"path": str(output_path), "tempDir": str(temp_dir),
+                                            "name": candidate["name"], "size": size,
+                                            "expires": time.time() + RAR_PKG_SESSION_TTL_SECONDS}
+                return send_json(self, 200, {"ok": True, "ticket": ident, "name": candidate["name"],
+                                             "size": size, "downloadUrl": "/api/rar-pkg/file/" + ident})
+
+            if parsed.path == "/api/rar-pkg/ftp-upload":
+                data = json.loads(self._body().decode("utf-8"))
+                ticket_id = str(data.get("ticket", ""))
+                segments = clean_segments(data.get("segments", ["data", "pkg"]))
+                with LOCK:
+                    file_item = RAR_PKG_FILES.get(ticket_id)
+                    config = dict(CONFIG) if CONFIG else None
+                    if not file_item or file_item.get("expires", 0) <= time.time():
+                        raise ValueError("The extracted PKG expired; prepare it again.")
+                    if not config:
+                        raise ValueError("Connect to PS4 FTP first.")
+                    if any(item.get("state") in ("connecting", "uploading") for item in RAR_PKG_UPLOADS.values()):
+                        raise ValueError("Another extracted PKG FTP upload is already running.")
+                    if not Path(file_item["path"]).is_file():
+                        raise ValueError("The extracted PKG is no longer available; prepare it again.")
+                    upload_id = secrets.token_urlsafe(24)
+                    RAR_PKG_UPLOADS[upload_id] = {"state": "connecting", "sent": 0, "ticket": ticket_id,
+                                                   "expected": int(file_item["size"]),
+                                                   "name": file_item["name"], "error": ""}
+                thread = threading.Thread(target=rar_pkg_upload_worker,
+                                          args=(upload_id, file_item["path"], config, segments + [clean_name(file_item["name"])]),
+                                          name="rar-pkg-ftp-upload", daemon=True)
+                thread.start()
+                return send_json(self, 200, {"ok": True, "uploadId": upload_id,
+                                             "name": file_item["name"], "size": file_item["size"]})
+
+            if parsed.path == "/api/rar-pkg/session/cleanup":
+                data = json.loads(self._body().decode("utf-8") or "{}")
+                session_id = str(data.get("sessionId", ""))
+                with LOCK: item = RAR_PKG_SESSIONS.pop(session_id, None)
+                if item: shutil.rmtree(item.get("tempDir", ""), ignore_errors=True)
+                return send_json(self, 200, {"ok": True, "removed": bool(item)})
+
+            if parsed.path == "/api/rar-pkg/cleanup":
+                data = json.loads(self._body().decode("utf-8") or "{}")
+                ticket_id = str(data.get("ticket", ""))
+                with LOCK:
+                    item = RAR_PKG_FILES.pop(ticket_id, None)
+                if item:
+                    shutil.rmtree(item.get("tempDir", ""), ignore_errors=True)
+                return send_json(self, 200, {"ok": True, "removed": bool(item)})
+
             if parsed.path == "/api/remote-pkg/install":
                 data = json.loads(self._body().decode("utf-8") or "{}")
                 ps4_host = str(data.get("host", "")).strip()
@@ -1402,6 +1765,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     with LOCK:
                         item["sent"] = item["expected"]
                         item["state"] = "done"
+                    item["finished"] = time.time()
                 except Exception as exc:
                     message = str(exc) or exc.__class__.__name__
                     if isinstance(exc, (TimeoutError, socket.timeout)) or message.lower() == "timed out":
@@ -1471,6 +1835,7 @@ def drag_export_cleanup_loop():
         time.sleep(60)
         cleanup_expired_drag_exports()
         cleanup_expired_remote_pkg_servers()
+        cleanup_rar_pkg_sessions()
 
 
 def main():
@@ -1492,6 +1857,15 @@ def main():
     finally:
         httpd.server_close()
         shutdown_remote_pkg_servers()
+        with LOCK:
+            rar_pkg_files = list(RAR_PKG_FILES.values())
+            rar_pkg_archives = list(RAR_PKG_ARCHIVES.values())
+            rar_pkg_sessions = list(RAR_PKG_SESSIONS.values())
+            RAR_PKG_FILES.clear()
+            RAR_PKG_ARCHIVES.clear()
+            RAR_PKG_SESSIONS.clear()
+        for item in rar_pkg_files + rar_pkg_archives + rar_pkg_sessions:
+            shutil.rmtree(item.get("tempDir", ""), ignore_errors=True)
         for item in list(ACTIVE.values()):
             try: os.unlink(item["tmp"])
             except OSError: pass
