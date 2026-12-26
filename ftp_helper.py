@@ -266,7 +266,88 @@ def _validate_rar_password(password):
     return value
 
 
-def _rar_pkg_list_7zip(archive, password):
+class RarPkgScanError(ValueError):
+    """A RAR scan failure with a local-only, password-free diagnostic report."""
+    def __init__(self, message, diagnostics):
+        super().__init__(message)
+        self.diagnostics = diagnostics
+
+
+def _rar_member_name_for_log(value):
+    name = str(value or "").replace("\\", "/")
+    name = "".join(ch if ord(ch) >= 32 and ord(ch) != 127 else "?" for ch in name)
+    return name[:512]
+
+
+def _rar_safe_diagnostic_error(error, archive, password=""):
+    message = str(error) or error.__class__.__name__
+    try: message = message.replace(str(Path(archive).resolve()), "<staged-archive>")
+    except Exception: pass
+    if password: message = message.replace(password, "[redacted]")
+    return " ".join(message.split())[:1600]
+
+
+def _rar_record_listing_diagnostics(diagnostics, reader, members):
+    if diagnostics is None:
+        return
+    safe_members = []
+    files = []
+    directories = 0
+    ext_counts = {}
+    pkg_entries = []
+    pkg_like_nonexact = []
+    nested_archives = []
+    for member in members:
+        name = _rar_member_name_for_log(member.get("name", ""))
+        if not name:
+            continue
+        is_dir = bool(member.get("directory")) or name.endswith("/")
+        size = member.get("size")
+        try: size = max(0, int(size)) if size is not None else None
+        except (TypeError, ValueError): size = None
+        record = {"name": name, "type": "directory" if is_dir else "file"}
+        if size is not None and not is_dir: record["bytes"] = size
+        if member.get("encrypted") is not None and not is_dir: record["encrypted"] = bool(member.get("encrypted"))
+        if len(safe_members) < 200: safe_members.append(record)
+        if is_dir:
+            directories += 1
+            continue
+        files.append((name, size))
+        base = name.rstrip("/").rsplit("/", 1)[-1]
+        ext = Path(base).suffix.lower() or "(no extension)"
+        ext_counts[ext] = ext_counts.get(ext, 0) + 1
+        lowered = base.casefold()
+        if lowered.endswith(".pkg"):
+            pkg_entries.append(name)
+        elif ".pkg" in lowered:
+            pkg_like_nonexact.append(name)
+        if ext in (".rar", ".zip", ".7z"):
+            nested_archives.append(name)
+    extension_summary = sorted(ext_counts.items(), key=lambda pair: (-pair[1], pair[0]))[:30]
+    diagnostics.update({
+        "reader": reader,
+        "archiveReadable": True,
+        "memberCount": len(files) + directories,
+        "fileCount": len(files),
+        "directoryCount": directories,
+        "pkgEntriesFound": len(pkg_entries),
+        "pkgEntries": pkg_entries[:50],
+        "pkgEntriesTruncated": len(pkg_entries) > 50,
+        "packageLikeNamesNotEndingInPkg": pkg_like_nonexact[:50],
+        "nestedArchives": nested_archives[:50],
+        "extensions": {key: count for key, count in extension_summary},
+        "members": safe_members,
+        "membersTruncated": len(files) + directories > len(safe_members),
+        "integrityChecked": False,
+        "note": "This is a filename/metadata listing only; it does not validate file contents, package authenticity, or a publisher checksum."
+    })
+
+
+def _rar_pkg_list_7zip(archive, password, diagnostics=None):
+    if diagnostics is not None:
+        diagnostics.update({"reader": "7-Zip", "archiveReadable": False, "passwordProvided": bool(password)})
+        attempts = diagnostics.setdefault("readerAttempts", [])
+        if "7-Zip" not in attempts: attempts.append("7-Zip")
     binary = _rar_7zip_binary()
     try:
         # Do not add a bare -p switch: some 7-Zip builds interpret it as an
@@ -280,12 +361,15 @@ def _rar_pkg_list_7zip(archive, password):
     output = result.stdout.decode("utf-8", "replace")
     detail = (result.stderr.decode("utf-8", "replace") + "\n" + output[-1200:]).strip()
     if result.returncode:
+        if diagnostics is not None:
+            diagnostics.update({"reader": "7-Zip", "archiveReadable": False, "memberCount": 0, "scanStage": "list members"})
         low = detail.lower()
         if any(word in low for word in ("wrong password", "password is incorrect", "encrypted archive", "enter password")):
             raise RuntimeError("7-Zip could not unlock this RAR. Check the password and try again.")
         raise RuntimeError("7-Zip could not list this RAR. It may be damaged, unsupported, or have an incorrect password." + (" " + detail[-900:] if detail else ""))
     candidates = []
     seen = set()
+    members = []
     # 7-Zip technical listing uses blocks separated by dashed lines, with
     # Path/Size/Attributes fields for each member.
     for block in re.split(r"\r?\n-{5,}\r?\n", output):
@@ -295,9 +379,15 @@ def _rar_pkg_list_7zip(archive, password):
                 key, value = line.split(" = ", 1)
                 fields[key.strip()] = value.strip()
         name = fields.get("Path", "").replace("\\", "/")
-        if not name or name.endswith("/") or not name.lower().endswith(".pkg"):
+        if not name or (fields.get("Type") and "Attributes" not in fields):
             continue
-        if fields.get("Attributes", "").startswith("D"):
+        is_dir = fields.get("Attributes", "").startswith("D") or name.endswith("/")
+        try: size = int(fields["Size"]) if fields.get("Size", "").isdigit() else None
+        except (TypeError, ValueError): size = None
+        encrypted_value = fields.get("Encrypted", "").strip().lower()
+        encrypted = encrypted_value in ("+", "1", "true", "yes") if encrypted_value else None
+        members.append({"name": name, "directory": is_dir, "size": size, "encrypted": encrypted})
+        if is_dir or not name.lower().endswith(".pkg"):
             continue
         base = name.rsplit("/", 1)[-1]
         if not base or base in (".", "..") or any(ord(ch) < 32 for ch in base):
@@ -309,19 +399,28 @@ def _rar_pkg_list_7zip(archive, password):
         candidates.append({"entry": name, "name": base})
         if len(candidates) > 128:
             raise ValueError("This archive contains more than 128 .pkg files. Reduce it to one archive with fewer package entries.")
+    _rar_record_listing_diagnostics(diagnostics, "7-Zip", members)
     return candidates
 
 
-def rar_pkg_list_entries(path, password=""):
-    """List PKG entries with bsdtar, using 7-Zip when RAR encryption needs a password."""
+def rar_pkg_list_entries(path, password="", diagnostics=None):
+    """List direct PKG members and optionally fill a local-only diagnostic report."""
     archive = Path(path).resolve(strict=True)
     password = _validate_rar_password(password)
+    if diagnostics is not None:
+        diagnostics.update({"scanStage": "list members", "reader": "", "archiveReadable": False,
+                            "passwordProvided": bool(password)})
     if password:
-        return _rar_pkg_list_7zip(archive, password)
+        return _rar_pkg_list_7zip(archive, password, diagnostics)
+    if diagnostics is not None: diagnostics.setdefault("readerAttempts", []).append("bsdtar")
     try:
         bsdtar = _rar_bsdtar()
-    except RuntimeError:
-        return _rar_pkg_list_7zip(archive, "")
+    except RuntimeError as exc:
+        if diagnostics is not None:
+            diagnostics["readerAttempts"][-1] = "bsdtar unavailable"
+            diagnostics["readerSetupError"] = _rar_safe_diagnostic_error(exc, archive)
+            diagnostics["reader"] = "7-Zip fallback"
+        return _rar_pkg_list_7zip(archive, "", diagnostics)
     command = [bsdtar, "-tf", str(archive)]
     try:
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300, check=False)
@@ -329,13 +428,18 @@ def rar_pkg_list_entries(path, password=""):
         raise RuntimeError("Listing the RAR took too long; the archive was not extracted.") from exc
     if not result.returncode:
         names = result.stdout.decode("utf-8", "replace").splitlines()
+        _rar_record_listing_diagnostics(diagnostics, "bsdtar", [
+            {"name": raw.strip().replace("\\", "/"), "directory": raw.strip().replace("\\", "/").endswith("/"), "size": None}
+            for raw in names if raw.strip()
+        ])
     else:
         detail = result.stderr.decode("utf-8", "replace")[-1200:].strip()
         # Try a locally installed 7-Zip as a fallback for formats libarchive
         # cannot list. If it is password-protected, its prompt is answered with
         # an empty line, then a specific password-required message is surfaced.
         try:
-            candidates = _rar_pkg_list_7zip(archive, "")
+            if diagnostics is not None: diagnostics["reader"] = "bsdtar then 7-Zip fallback"
+            candidates = _rar_pkg_list_7zip(archive, "", diagnostics)
         except Exception as fallback_error:
             low = (detail + " " + str(fallback_error)).lower()
             if "encrypt" in low or "password" in low:
@@ -1330,29 +1434,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     item["expires"] = time.time() + RAR_PKG_SESSION_TTL_SECONDS
                     archive_path, archive_name, temp_dir = item["path"], item["name"], item["tempDir"]
                 password = _validate_rar_password(data.get("password", ""))
+                diagnostics = {"archiveName": _rar_member_name_for_log(Path(archive_name).name), "archiveBytes": item["expected"],
+                               "scanStage": "list members", "archiveReadable": False,
+                               "passwordProvided": bool(password)}
                 try:
-                    candidates = rar_pkg_list_entries(archive_path, password)
+                    candidates = rar_pkg_list_entries(archive_path, password, diagnostics)
+                    diagnostics.setdefault("reader", "archive listing tool")
+                    diagnostics["archiveReadable"] = True
+                    diagnostics["pkgEntriesFound"] = len(candidates)
                     if not candidates:
-                        raise ValueError("No existing .pkg files were found inside that RAR. This tool only extracts an existing PKG; it does not build or re-sign packages from game files.")
+                        diagnostics["scanResult"] = "readable-no-direct-pkg"
+                        diagnostics["error"] = "No direct .pkg entry was found in this RAR."
+                        raise RarPkgScanError(diagnostics["error"], diagnostics)
+                    diagnostics["scanResult"] = "pkg entries found"
                 except Exception as exc:
-                    # Keep the staged archive available so the user can enter a
-                    # password and retry the scan without uploading a large RAR again.
-                    if isinstance(exc, ValueError) and str(exc).startswith("No existing .pkg files"):
+                    if not isinstance(exc, RarPkgScanError):
+                        diagnostics["scanResult"] = "scan failed"
+                        safe_error = _rar_safe_diagnostic_error(exc, archive_path, password)
+                        diagnostics["error"] = safe_error
+                        exc = RarPkgScanError(safe_error, diagnostics)
+                    if diagnostics.get("archiveReadable") and diagnostics.get("pkgEntriesFound", 0) == 0:
                         with LOCK: RAR_PKG_ARCHIVES.pop(ident, None)
                         shutil.rmtree(temp_dir, ignore_errors=True)
                     else:
                         with LOCK:
                             if ident in RAR_PKG_ARCHIVES:
                                 RAR_PKG_ARCHIVES[ident]["expires"] = time.time() + RAR_PKG_SESSION_TTL_SECONDS
-                    raise
+                    raise exc
                 session_id = secrets.token_urlsafe(32)
                 with LOCK:
                     RAR_PKG_ARCHIVES.pop(ident, None)
                     RAR_PKG_SESSIONS[session_id] = {"archive": archive_path, "archiveName": archive_name,
                                                     "tempDir": temp_dir, "candidates": candidates,
+                                                    "diagnostics": dict(diagnostics),
                                                     "expires": time.time() + RAR_PKG_SESSION_TTL_SECONDS}
                 return send_json(self, 200, {"ok": True, "sessionId": session_id,
-                                             "archiveName": archive_name, "candidates": candidates})
+                                             "archiveName": archive_name, "candidates": candidates,
+                                             "diagnostics": diagnostics})
 
             if parsed.path == "/api/rar-pkg/archive/abort":
                 data = json.loads(self._body().decode("utf-8") or "{}")
@@ -1366,15 +1484,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 archive = choose_rar_archive()
                 if archive is None:
                     return send_json(self, 200, {"cancelled": True})
-                candidates = rar_pkg_list_entries(archive)
-                if not candidates:
-                    raise ValueError("No existing .pkg files were found inside that RAR. This tool only extracts an existing PKG; it does not build or re-sign packages from game files.")
+                diagnostics = {"archiveName": archive.name, "archiveBytes": archive.stat().st_size,
+                               "scanStage": "list members", "archiveReadable": False, "passwordProvided": False}
+                try:
+                    candidates = rar_pkg_list_entries(archive, diagnostics=diagnostics)
+                    diagnostics.setdefault("reader", "archive listing tool")
+                    diagnostics["archiveReadable"] = True
+                    diagnostics["pkgEntriesFound"] = len(candidates)
+                    if not candidates:
+                        diagnostics["scanResult"] = "readable-no-direct-pkg"
+                        diagnostics["error"] = "No direct .pkg entry was found in this RAR."
+                        raise RarPkgScanError(diagnostics["error"], diagnostics)
+                    diagnostics["scanResult"] = "pkg entries found"
+                except Exception as exc:
+                    if not isinstance(exc, RarPkgScanError):
+                        diagnostics["scanResult"] = "scan failed"
+                        safe_error = _rar_safe_diagnostic_error(exc, archive, "")
+                        diagnostics["error"] = safe_error
+                        exc = RarPkgScanError(safe_error, diagnostics)
+                    raise exc
                 ident = secrets.token_urlsafe(32)
                 with LOCK:
-                    RAR_PKG_SESSIONS[ident] = {"archive": str(archive), "candidates": candidates,
+                    RAR_PKG_SESSIONS[ident] = {"archive": str(archive), "archiveName": archive.name,
+                                               "candidates": candidates, "diagnostics": dict(diagnostics),
                                                "expires": time.time() + RAR_PKG_SESSION_TTL_SECONDS}
                 return send_json(self, 200, {"cancelled": False, "sessionId": ident,
-                                             "archiveName": archive.name, "candidates": candidates})
+                                             "archiveName": archive.name, "candidates": candidates,
+                                             "diagnostics": diagnostics})
 
             if parsed.path == "/api/rar-pkg/prepare":
                 data = json.loads(self._body().decode("utf-8"))
@@ -1391,14 +1527,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if index < 0 or index >= len(candidates): raise ValueError("Choose a listed PKG entry.")
                     archive_path = session["archive"]
                     candidate = dict(candidates[index])
-                temp_dir, output_path, size = rar_extract_pkg(archive_path, candidate["entry"], password)
-                ident = secrets.token_urlsafe(32)
+                    diagnostics = dict(session.get("diagnostics", {}))
+                try:
+                    temp_dir, output_path, size = rar_extract_pkg(archive_path, candidate["entry"], password)
+                except Exception as exc:
+                    diagnostics.update({"scanStage": "extract selected PKG", "extractionResult": "failed",
+                                        "selectedEntry": _rar_member_name_for_log(candidate["entry"]),
+                                        "passwordProvided": bool(password)})
+                    safe_error = _rar_safe_diagnostic_error(exc, archive_path, password)
+                    diagnostics["extractionError"] = safe_error
+                    raise RarPkgScanError(safe_error, diagnostics) from exc
+                diagnostics.update({"scanStage": "extract selected PKG", "extractionResult": "success",
+                                    "selectedEntry": _rar_member_name_for_log(candidate["entry"]),
+                                    "extractedBytes": size, "passwordProvided": bool(password)})
+                ident = secrets.token_urlsafe(24)
                 with LOCK:
                     RAR_PKG_FILES[ident] = {"path": str(output_path), "tempDir": str(temp_dir),
                                             "name": candidate["name"], "size": size,
                                             "expires": time.time() + RAR_PKG_SESSION_TTL_SECONDS}
                 return send_json(self, 200, {"ok": True, "ticket": ident, "name": candidate["name"],
-                                             "size": size, "downloadUrl": "/api/rar-pkg/file/" + ident})
+                                             "size": size, "downloadUrl": "/api/rar-pkg/file/" + ident,
+                                             "diagnostics": diagnostics})
 
             if parsed.path == "/api/rar-pkg/ftp-upload":
                 data = json.loads(self._body().decode("utf-8"))
@@ -2153,7 +2302,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
             return send_json(self, 404, {"error": "Unknown API route."})
         except Exception as exc:
-            return send_json(self, 400, {"error": str(exc) or exc.__class__.__name__})
+            payload = {"error": str(exc) or exc.__class__.__name__}
+            diagnostics = getattr(exc, "diagnostics", None)
+            if isinstance(diagnostics, dict): payload["diagnostics"] = diagnostics
+            return send_json(self, 400, payload)
 
     def do_OPTIONS(self):
         return send_json(self, 405, {"error": "Cross-origin requests are not supported."})

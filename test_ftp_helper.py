@@ -324,16 +324,80 @@ class FTPRouteTests(unittest.TestCase):
             session = ftp_helper.RAR_PKG_SESSIONS[result["sessionId"]]
             self.assertEqual(Path(session["archive"]).read_bytes(), archive_bytes)
             self.assertEqual(result["candidates"][0]["name"], "Ready.pkg")
+            self.assertEqual(result["diagnostics"]["archiveName"], "drop.rar")
+            self.assertTrue(result["diagnostics"]["archiveReadable"])
+            self.assertEqual(result["diagnostics"]["pkgEntriesFound"], 1)
             self.assertTrue(Path(session["tempDir"]).is_dir())
             Path(session["archive"]).unlink()
             Path(session["tempDir"]).rmdir()
             ftp_helper.RAR_PKG_SESSIONS.pop(result["sessionId"])
 
+    def test_rar_scan_no_pkg_error_returns_local_member_diagnostics(self):
+        from urllib.error import HTTPError
+        def fake_list(_archive, password="", diagnostics=None):
+            if diagnostics is not None:
+                diagnostics.update({
+                    "reader": "bsdtar", "archiveReadable": True, "memberCount": 2,
+                    "fileCount": 2, "directoryCount": 0, "pkgEntriesFound": 0,
+                    "members": [
+                        {"name": "patch/part.pkg.001", "type": "file", "bytes": 100},
+                        {"name": "patch/readme.txt", "type": "file", "bytes": 20},
+                    ],
+                    "packageLikeNamesNotEndingInPkg": ["patch/part.pkg.001"],
+                    "passwordProvided": bool(password),
+                })
+            return []
+        with patch.object(ftp_helper, "rar_pkg_list_entries", side_effect=fake_list):
+            payload = b"synthetic archive listing"
+            begun = self.post("/api/rar-pkg/archive/begin", {"name": "sample.rar", "size": len(payload)})
+            self.post_raw("/api/rar-pkg/archive/chunk?id=" + begun["id"], payload)
+            request = Request(self.url + "/api/rar-pkg/archive/finish", data=json.dumps({"id": begun["id"]}).encode(),
+                              method="POST", headers={"Content-Type": "application/json", "X-Nebula-Token": ftp_helper.TOKEN})
+            with self.assertRaises(HTTPError) as caught: urlopen(request, timeout=3)
+            report = json.loads(caught.exception.read())
+            self.assertIn("No direct .pkg entry", report["error"])
+            self.assertTrue(report["diagnostics"]["archiveReadable"])
+            self.assertEqual(report["diagnostics"]["reader"], "bsdtar")
+            self.assertEqual(report["diagnostics"]["packageLikeNamesNotEndingInPkg"], ["patch/part.pkg.001"])
+            self.assertNotIn("synthetic archive bytes", json.dumps(report))
+            self.assertNotIn("test-pass", json.dumps(report))
+
+    def test_rar_pkg_extraction_failure_returns_safe_diagnostic_report(self):
+        import time
+        from urllib.error import HTTPError
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive = Path(temp_dir) / "sample.rar"
+            archive.write_bytes(b"archive")
+            session_id = "test-rar-diagnostic-session"
+            ftp_helper.RAR_PKG_SESSIONS[session_id] = {
+                "archive": str(archive), "archiveName": archive.name,
+                "candidates": [{"entry": "folder/Update.pkg", "name": "Update.pkg"}],
+                "diagnostics": {"archiveName": archive.name, "archiveBytes": 7, "reader": "7-Zip",
+                                "archiveReadable": True, "pkgEntriesFound": 1,
+                                "members": [{"name": "folder/Update.pkg", "type": "file", "bytes": 12}],
+                                "integrityChecked": False},
+                "expires": time.time() + 60,
+            }
+            with patch.object(ftp_helper, "rar_extract_pkg", side_effect=RuntimeError("wrong password at " + str(archive))):
+                request = Request(self.url + "/api/rar-pkg/prepare",
+                                  data=json.dumps({"sessionId": session_id, "index": 0, "password": "secret-test-pass"}).encode(),
+                                  method="POST", headers={"Content-Type": "application/json", "X-Nebula-Token": ftp_helper.TOKEN})
+                with self.assertRaises(HTTPError) as caught: urlopen(request, timeout=3)
+            report = json.loads(caught.exception.read())
+            diag = report["diagnostics"]
+            self.assertEqual(diag["scanStage"], "extract selected PKG")
+            self.assertEqual(diag["extractionResult"], "failed")
+            self.assertEqual(diag["selectedEntry"], "folder/Update.pkg")
+            self.assertNotIn("secret-test-pass", json.dumps(report))
+            self.assertNotIn(str(archive), json.dumps(diag))
+
     def test_encrypted_rar_scan_can_retry_password_without_reuploading_archive(self):
         from urllib.error import HTTPError
         passwords = []
-        def fake_list(_archive, password=""):
+        def fake_list(_archive, password="", diagnostics=None):
             passwords.append(password)
+            if diagnostics is not None:
+                diagnostics.update({"reader": "7-Zip", "archiveReadable": password == "test-pass", "scanStage": "list members"})
             if password != "test-pass": raise RuntimeError("RAR is encrypted; retry with a password")
             return [{"entry": "Ready.pkg", "name": "Ready.pkg"}]
         with (
@@ -345,7 +409,12 @@ class FTPRouteTests(unittest.TestCase):
             self.post_raw("/api/rar-pkg/archive/chunk?id=" + begun["id"], payload)
             request = Request(self.url + "/api/rar-pkg/archive/finish", data=json.dumps({"id": begun["id"], "password": ""}).encode(),
                               method="POST", headers={"Content-Type": "application/json", "X-Nebula-Token": ftp_helper.TOKEN})
-            with self.assertRaises(HTTPError): urlopen(request, timeout=3)
+            with self.assertRaises(HTTPError) as caught: urlopen(request, timeout=3)
+            error_payload = json.loads(caught.exception.read())
+            self.assertIn("diagnostics", error_payload)
+            self.assertEqual(error_payload["diagnostics"]["scanResult"], "scan failed")
+            self.assertFalse(error_payload["diagnostics"]["passwordProvided"])
+            self.assertNotIn("test-pass", json.dumps(error_payload["diagnostics"]))
             self.assertTrue(Path(ftp_helper.RAR_PKG_ARCHIVES[begun["id"]]["path"]).exists())
             result = self.post("/api/rar-pkg/archive/finish", {"id": begun["id"], "password": "test-pass"})
             self.assertEqual(passwords, ["", "test-pass"])
@@ -384,16 +453,26 @@ class FTPRouteTests(unittest.TestCase):
             archive = Path(temp_dir) / "encrypted.rar"
             archive.write_bytes(b"fixture")
             output = (b"Listing archive: encrypted.rar\n\n----------\n"
+                      b"Path = encrypted.rar\nType = Rar\nPhysical Size = 999\n\n----------\n"
                       b"Path = folder/Existing.pkg\nSize = 123\nEncrypted = +\n"
-                      b"Attributes = A\n\n----------\n")
+                      b"Attributes = A\n\n----------\n"
+                      b"Path = nested/\nSize = 0\nAttributes = D\n\n----------\n"
+                      b"Path = nested/part.pkg.001\nSize = 40\nAttributes = A\n\n----------\n")
             observed = []
+            diagnostics = {}
             def fake_run(command, **kwargs):
                 observed.append((command, kwargs))
                 return SimpleNamespace(returncode=0, stdout=output, stderr=b"")
             with patch.object(ftp_helper, "_rar_7zip_binary", return_value="/fake/7zz"), \
                  patch.object(ftp_helper.subprocess, "run", side_effect=fake_run):
-                candidates = ftp_helper.rar_pkg_list_entries(archive, "synthetic-password")
+                candidates = ftp_helper.rar_pkg_list_entries(archive, "synthetic-password", diagnostics)
             self.assertEqual(candidates, [{"entry": "folder/Existing.pkg", "name": "Existing.pkg"}])
+            self.assertEqual(diagnostics["reader"], "7-Zip")
+            self.assertTrue(diagnostics["archiveReadable"])
+            self.assertEqual(diagnostics["memberCount"], 3)
+            self.assertEqual(diagnostics["pkgEntriesFound"], 1)
+            self.assertEqual(diagnostics["packageLikeNamesNotEndingInPkg"], ["nested/part.pkg.001"])
+            self.assertNotIn("synthetic-password", str(diagnostics))
             command, kwargs = observed[0]
             self.assertNotIn("synthetic-password", command)
             self.assertNotIn("-p", command)

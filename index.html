@@ -198,6 +198,10 @@ pre.tree{margin:12px 0 0; padding:15px; border-radius:14px; overflow:auto; backg
 .is-complete .bar-wrap{border-color:rgba(52,211,153,.46)}
 #rarPkgReadyWrap.is-complete{border-color:rgba(52,211,153,.50);background:linear-gradient(110deg,rgba(10,54,45,.34),rgba(10,35,55,.32));box-shadow:0 0 0 1px rgba(52,211,153,.10) inset,0 0 24px rgba(56,189,248,.10)}
 #rarPkgReadyWrap.is-complete #rarPkgFileInfo{color:#c8ffe6;font-weight:750}
+.rar-pkg-diagnostics{border:1px solid rgba(145,170,255,.2);border-radius:10px;padding:9px 11px;background:rgba(4,9,20,.34)}
+.rar-pkg-diagnostics[hidden]{display:none!important}
+.rar-pkg-diagnostics summary{cursor:pointer;color:#c7d5f4;font-weight:700}
+.rar-pkg-diagnostics pre{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:rgba(2,6,18,.72);color:#d4def6;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 #rawFtpLive.is-complete .bar-wrap.thin{border-color:rgba(52,211,153,.46)}
 #ftpLive.is-complete #ftpLiveText,#rawFtpLive.is-complete #rawFtpLiveText{color:#c8ffe6;font-size:1rem;font-weight:800}
 #rawFtpUploadResult.is-complete{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:8px 12px;border:1px solid rgba(52,211,153,.58);border-radius:11px;background:linear-gradient(105deg,rgba(52,211,153,.17),rgba(56,189,248,.16));color:#c8ffe6;font-weight:800;line-height:1.45;box-shadow:0 0 18px rgba(56,189,248,.12)}
@@ -503,6 +507,7 @@ body.ftp-manager-dialog-open{overflow:hidden}
         <input id="rarPkgFileInput" type="file" accept=".rar,application/vnd.rar,application/x-rar-compressed" hidden>
         <div class="bar-wrap thin" id="rarPkgArchiveProgressWrap" hidden style="margin-top:9px"><div class="bar thin" id="rarPkgArchiveProgressBar" style="width:0%"></div></div>
         <div class="muted small" id="rarPkgStatus" role="status" aria-live="polite" style="margin-top:8px">Start the local Mac helper and open its local page to enable RAR extraction.</div><div class="btn-row"><button class="btn small" id="rarPkgRetryScanBtn" type="button" hidden>↻ Retry scan with password</button></div>
+        <details class="rar-pkg-diagnostics" id="rarPkgDiagnosticsDetails" hidden style="margin-top:10px"><summary>Show diagnostic details</summary><p class="muted tiny" style="margin:6px 0">Local report: archive member names and metadata only. It does not include the password or file contents, and is not sent to a remote server.</p><pre id="rarPkgDiagnosticsText" aria-label="RAR diagnostic report"></pre><div class="btn-row"><button class="btn small" id="rarPkgDiagnosticsCopyBtn" type="button">Copy diagnostic report</button></div></details>
         <div id="rarPkgChoicesWrap" hidden style="margin-top:10px"><label class="f" for="rarPkgChoice">Existing .pkg entries found in this archive</label><select id="rarPkgChoice" style="width:100%;margin-top:5px"></select><div class="btn-row"><button class="btn primary" id="rarPkgPrepareBtn" type="button" disabled>Extract selected PKG</button></div></div>
       </div>
       <div class="setup" id="rarPkgReadyWrap" hidden style="margin-top:12px"><strong>2 · Use the extracted PKG</strong><div class="muted small" id="rarPkgFileInfo" style="margin:6px 0 10px"></div><div class="btn-row"><a class="btn" id="rarPkgDownloadLink" href="#" download>⬇ Download extracted PKG</a><button class="btn primary" id="rarPkgUploadBtn" type="button" disabled>⬆ Send to PS4 FTP destination</button><button class="btn" id="rarPkgAnotherBtn" type="button">↻ Process another RAR</button></div><div class="bar-wrap thin" id="rarPkgProgressWrap" hidden style="margin-top:12px"><div class="bar thin" id="rarPkgProgressBar" style="width:0%"></div></div><div class="muted small" id="rarPkgTransferStatus" role="status" aria-live="polite" style="margin-top:8px">If you need both a local copy and an FTP copy, download first and wait for it to finish; successful FTP transfer cleans the temporary PKG and staged RAR. “Process another RAR” also clears the current temporary files.</div></div>
@@ -2204,7 +2209,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     rawFtpHost: $('rawFtpHost'), rawFtpPort: $('rawFtpPort'), rawFtpUser: $('rawFtpUser'), rawFtpPassword: $('rawFtpPassword'), rawFtpPath: $('rawFtpPath'),
     rawFtpConnectBtn: $('rawFtpConnectBtn'), rawFtpStatus: $('rawFtpStatus'), rawContentFiles: $('rawContentFiles'), rawChooseFolderBtn: $('rawChooseFolderBtn'),
     rawArchiveInput: $('rawArchiveInput'), rawArchiveBrowseBtn: $('rawArchiveBrowseBtn'), rawArchiveStatus: $('rawArchiveStatus'), rawArchiveProgressWrap: $('rawArchiveProgressWrap'), rawArchiveProgressBar: $('rawArchiveProgressBar'), rawArchiveCancelBtn: $('rawArchiveCancelBtn'),
-    taskIsoMode: $('taskIsoMode'), taskRawMode: $('taskRawMode'), taskPsxMode: $('taskPsxMode'), taskSnesMode: $('taskSnesMode'), taskModsMode: $('taskModsMode'), taskFtpMode: $('taskFtpMode'), taskPs4FtpMode: $('taskPs4FtpMode'), rarPkgCard: $('rarPkgCard'), rarPkgChooseBtn: $('rarPkgChooseBtn'), rarPkgDropZone: $('rarPkgDropZone'), rarPkgFileInput: $('rarPkgFileInput'), rarPkgPassword: $('rarPkgPassword'), rarPkgRetryScanBtn: $('rarPkgRetryScanBtn'), rarPkgArchiveProgressWrap: $('rarPkgArchiveProgressWrap'), rarPkgArchiveProgressBar: $('rarPkgArchiveProgressBar'), rarPkgStatus: $('rarPkgStatus'), rarPkgChoicesWrap: $('rarPkgChoicesWrap'), rarPkgChoice: $('rarPkgChoice'), rarPkgPrepareBtn: $('rarPkgPrepareBtn'), rarPkgReadyWrap: $('rarPkgReadyWrap'), rarPkgFileInfo: $('rarPkgFileInfo'), rarPkgDownloadLink: $('rarPkgDownloadLink'), rarPkgUploadBtn: $('rarPkgUploadBtn'), rarPkgAnotherBtn: $('rarPkgAnotherBtn'), rarPkgProgressWrap: $('rarPkgProgressWrap'), rarPkgProgressBar: $('rarPkgProgressBar'), rarPkgTransferStatus: $('rarPkgTransferStatus'), heroIsoIntro: $('heroIsoIntro'), heroPsxIntro: $('heroPsxIntro'), heroSnesIntro: $('heroSnesIntro'), heroModsIntro: $('heroModsIntro'), heroFtpIntro: $('heroFtpIntro'), isoSteps: $('isoSteps'), rawSteps: $('rawSteps'), psxSteps: $('psxSteps'), snesSteps: $('snesSteps'), modsSteps: $('modsSteps'), ftpManagerSteps: $('ftpManagerSteps'), supportBadges: $('supportBadges'), appBuildLabel: $('appBuildLabel'), footerBuildLabel: $('footerBuildLabel'),
+    taskIsoMode: $('taskIsoMode'), taskRawMode: $('taskRawMode'), taskPsxMode: $('taskPsxMode'), taskSnesMode: $('taskSnesMode'), taskModsMode: $('taskModsMode'), taskFtpMode: $('taskFtpMode'), taskPs4FtpMode: $('taskPs4FtpMode'), rarPkgCard: $('rarPkgCard'), rarPkgChooseBtn: $('rarPkgChooseBtn'), rarPkgDropZone: $('rarPkgDropZone'), rarPkgFileInput: $('rarPkgFileInput'), rarPkgPassword: $('rarPkgPassword'), rarPkgRetryScanBtn: $('rarPkgRetryScanBtn'), rarPkgDiagnosticsDetails: $('rarPkgDiagnosticsDetails'), rarPkgDiagnosticsText: $('rarPkgDiagnosticsText'), rarPkgDiagnosticsCopyBtn: $('rarPkgDiagnosticsCopyBtn'), rarPkgArchiveProgressWrap: $('rarPkgArchiveProgressWrap'), rarPkgArchiveProgressBar: $('rarPkgArchiveProgressBar'), rarPkgStatus: $('rarPkgStatus'), rarPkgChoicesWrap: $('rarPkgChoicesWrap'), rarPkgChoice: $('rarPkgChoice'), rarPkgPrepareBtn: $('rarPkgPrepareBtn'), rarPkgReadyWrap: $('rarPkgReadyWrap'), rarPkgFileInfo: $('rarPkgFileInfo'), rarPkgDownloadLink: $('rarPkgDownloadLink'), rarPkgUploadBtn: $('rarPkgUploadBtn'), rarPkgAnotherBtn: $('rarPkgAnotherBtn'), rarPkgProgressWrap: $('rarPkgProgressWrap'), rarPkgProgressBar: $('rarPkgProgressBar'), rarPkgTransferStatus: $('rarPkgTransferStatus'), heroIsoIntro: $('heroIsoIntro'), heroPsxIntro: $('heroPsxIntro'), heroSnesIntro: $('heroSnesIntro'), heroModsIntro: $('heroModsIntro'), heroFtpIntro: $('heroFtpIntro'), isoSteps: $('isoSteps'), rawSteps: $('rawSteps'), psxSteps: $('psxSteps'), snesSteps: $('snesSteps'), modsSteps: $('modsSteps'), ftpManagerSteps: $('ftpManagerSteps'), supportBadges: $('supportBadges'), appBuildLabel: $('appBuildLabel'), footerBuildLabel: $('footerBuildLabel'),
     ftpManagerCard: $('ftpManagerCard'), ftpManagerRemotePkgPanel: $('ftpManagerRemotePkgPanel'), ftpManagerRpiPort: $('ftpManagerRpiPort'), ftpManagerRemotePkgBtn: $('ftpManagerRemotePkgBtn'), ftpManagerRemotePkgStopBtn: $('ftpManagerRemotePkgStopBtn'), ftpManagerRemotePkgStatus: $('ftpManagerRemotePkgStatus'), ftpManagerBrowser: $('ftpManagerBrowser'), ftpManagerHost: $('ftpManagerHost'), ftpManagerPort: $('ftpManagerPort'), ftpManagerUser: $('ftpManagerUser'), ftpManagerPassword: $('ftpManagerPassword'), ftpManagerBasePath: $('ftpManagerBasePath'), ftpManagerRemember: $('ftpManagerRemember'), ftpManagerConnectBtn: $('ftpManagerConnectBtn'), ftpManagerStatus: $('ftpManagerStatus'), ftpManagerLocation: $('ftpManagerLocation'), ftpManagerStorageInfo: $('ftpManagerStorageInfo'), ftpManagerBreadcrumbs: $('ftpManagerBreadcrumbs'), ftpManagerUpBtn: $('ftpManagerUpBtn'), ftpManagerRefreshBtn: $('ftpManagerRefreshBtn'), ftpManagerBackBtn: $('ftpManagerBackBtn'), ftpManagerForwardBtn: $('ftpManagerForwardBtn'), ftpManagerMkdirBtn: $('ftpManagerMkdirBtn'), ftpManagerPs4PluginsFolderBtn: $('ftpManagerPs4PluginsFolderBtn'), ftpManagerUploadBtn: $('ftpManagerUploadBtn'), ftpManagerUploadFolderBtn: $('ftpManagerUploadFolderBtn'), ftpManagerDownloadBtn: $('ftpManagerDownloadBtn'), ftpManagerCopyDesktopBtn: $('ftpManagerCopyDesktopBtn'), ftpManagerPrepareDragBtn: $('ftpManagerPrepareDragBtn'), ftpManagerEditBtn: $('ftpManagerEditBtn'), ftpManagerDeleteBtn: $('ftpManagerDeleteBtn'), ftpManagerFilesInput: $('ftpManagerFilesInput'), ftpManagerModal: $('ftpManagerModal'), ftpManagerModalCard: $('ftpManagerModalCard'), ftpManagerModalTitle: $('ftpManagerModalTitle'), ftpManagerModalMessage: $('ftpManagerModalMessage'), ftpManagerPromptWrap: $('ftpManagerPromptWrap'), ftpManagerPromptInput: $('ftpManagerPromptInput'), ftpManagerEditorWrap: $('ftpManagerEditorWrap'), ftpManagerEditorText: $('ftpManagerEditorText'), ftpManagerModalCancel: $('ftpManagerModalCancel'), ftpManagerModalConfirm: $('ftpManagerModalConfirm'), ftpManagerFolderInput: $('ftpManagerFolderInput'), ftpManagerDropZone: $('ftpManagerDropZone'), ftpManagerSearch: $('ftpManagerSearch'), ftpManagerJumpPath: $('ftpManagerJumpPath'), ftpManagerJumpBtn: $('ftpManagerJumpBtn'), ftpManagerActivity: $('ftpManagerActivity'), ftpManagerActivityProgressWrap: $('ftpManagerActivityProgressWrap'), ftpManagerActivityProgressBar: $('ftpManagerActivityProgressBar'), ftpManagerTransferMeta: $('ftpManagerTransferMeta'), ftpManagerTransferredText: $('ftpManagerTransferredText'), ftpManagerEtaText: $('ftpManagerEtaText'), ftpManagerTableBody: $('ftpManagerTableBody'), ftpManagerEmpty: $('ftpManagerEmpty'), ftpManagerSelectAll: $('ftpManagerSelectAll'), ftpManagerUseIsoBtn: $('ftpManagerUseIsoBtn'), ftpManagerUseXblaBtn: $('ftpManagerUseXblaBtn'), ftpManagerUsePs1Btn: $('ftpManagerUsePs1Btn'), ftpManagerArchiveProgressWrap: $('ftpManagerArchiveProgressWrap'), ftpManagerArchiveProgressBar: $('ftpManagerArchiveProgressBar'), ftpManagerArchiveStatus: $('ftpManagerArchiveStatus'), ftpManagerArchiveCancelBtn: $('ftpManagerArchiveCancelBtn'),
     snesContentCard: $('snesContentCard'), snesDropZone: $('snesDropZone'), snesRomInput: $('snesRomInput'), snesArchiveInput: $('snesArchiveInput'), snesChooseRomsBtn: $('snesChooseRomsBtn'), snesChooseArchiveBtn: $('snesChooseArchiveBtn'), snesClearRomsBtn: $('snesClearRomsBtn'), snesRomSummary: $('snesRomSummary'), snesRomList: $('snesRomList'), snesArchiveStatus: $('snesArchiveStatus'), snesArchiveProgressWrap: $('snesArchiveProgressWrap'), snesArchiveProgressBar: $('snesArchiveProgressBar'), snesArchiveCancelBtn: $('snesArchiveCancelBtn'), snesFtpPreset: $('snesFtpPreset'), snesFtpPath: $('snesFtpPath'), snesFtpRomDir: $('snesFtpRomDir'), snesFtpHost: $('snesFtpHost'), snesFtpPort: $('snesFtpPort'), snesFtpUser: $('snesFtpUser'), snesFtpPassword: $('snesFtpPassword'), rememberFtpSnes: $('rememberFtpSnes'), snesFtpConnectBtn: $('snesFtpConnectBtn'), snesFtpStatus: $('snesFtpStatus'), snesUploadBtn: $('snesUploadBtn'), snesFtpLive: $('snesFtpLive'), snesFtpLiveBar: $('snesFtpLiveBar'), snesFtpLiveText: $('snesFtpLiveText'), snesFtpRetryActions: $('snesFtpRetryActions'), snesFtpRetryBtn: $('snesFtpRetryBtn'), snesFtpCancelBtn: $('snesFtpCancelBtn'),
     rawContentUploadCard: $('rawContentUploadCard'), rawFtpUploadBtn: $('rawFtpUploadBtn'), rawFtpUploadResult: $('rawFtpUploadResult'), rawFtpLive: $('rawFtpLive'), rawOverallLiveText: $('rawOverallLiveText'), rawOverallLiveBar: $('rawOverallLiveBar'), rawFtpLiveText: $('rawFtpLiveText'), rawFtpLiveBar: $('rawFtpLiveBar'), rawDropZone: $('rawDropZone'), rawSelectedFiles: $('rawSelectedFiles'),
@@ -3018,6 +3023,45 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
   let rarPkgPrepared = null;
   let rarPkgUploadPoll = null;
   let rarPkgPendingArchiveId = '';
+  let rarPkgCurrentArchive = null;
+  let rarPkgDiagnosticObject = null;
+  function rarPkgSetDiagnostics(report) {
+    if (!report) {
+      rarPkgDiagnosticObject = null;
+      els.rarPkgDiagnosticsDetails.hidden = true;
+      els.rarPkgDiagnosticsDetails.open = false;
+      els.rarPkgDiagnosticsText.textContent = '';
+      return;
+    }
+    rarPkgDiagnosticObject = report && typeof report === 'object' ? { ...report } : { report: String(report) };
+    els.rarPkgDiagnosticsText.textContent = JSON.stringify(rarPkgDiagnosticObject, null, 2);
+    els.rarPkgDiagnosticsDetails.hidden = false;
+    els.rarPkgDiagnosticsDetails.open = true;
+  }
+  function rarPkgFallbackDiagnostics(stage, error, extra = {}) {
+    return {
+      archiveName: rarPkgCurrentArchive && rarPkgCurrentArchive.name || '(unknown)',
+      archiveBytes: rarPkgCurrentArchive && Number(rarPkgCurrentArchive.size) || null,
+      scanStage: stage,
+      error: String(error || 'Unknown error'),
+      passwordIncluded: false,
+      ...extra,
+      note: 'Local diagnostic summary only. Password and file contents are never included.'
+    };
+  }
+  async function rarPkgCopyDiagnostics() {
+    const text = els.rarPkgDiagnosticsText.textContent;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      els.rarPkgDiagnosticsCopyBtn.textContent = 'Copied';
+      setTimeout(() => { els.rarPkgDiagnosticsCopyBtn.textContent = 'Copy diagnostic report'; }, 1600);
+    } catch (_) {
+      els.rarPkgStatus.textContent = 'Clipboard access was blocked. Expand the report and copy its text manually.';
+      els.rarPkgDiagnosticsDetails.open = true;
+    }
+  }
+  els.rarPkgDiagnosticsCopyBtn.addEventListener('click', rarPkgCopyDiagnostics);
   function rarPkgDestinationLabel(segments = state.ftpManagerSegments) {
     const base = String(state.ftpManagerBasePath || managerBasePathValue());
     const prefix = base.replace(/[\\/]+$/, '');
@@ -3062,6 +3106,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     const result = await bridgeRequest('/api/rar-pkg/archive/finish', {
       id: rarPkgPendingArchiveId, password: els.rarPkgPassword.value
     });
+    rarPkgSetDiagnostics(result.diagnostics || rarPkgFallbackDiagnostics('scan complete', 'No diagnostic metadata returned by the local helper.', { scanResult: 'success' }));
     rarPkgPendingArchiveId = '';
     rarPkgSessionId = result.sessionId;
     els.rarPkgChoice.replaceChildren();
@@ -3080,6 +3125,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     if (!/\.rar$/i.test(file.name || '')) { els.rarPkgStatus.textContent = 'Choose or drop a .rar file.'; return; }
     if (!state.ftpToken) { els.rarPkgStatus.textContent = 'Start ftp_helper.py and open the local page it launches.'; return; }
     if (rarPkgArchiveBusy || rarPkgPrepareBusy || rarPkgUploadPoll) return;
+    rarPkgCurrentArchive = { name: String(file.name || 'selected.rar'), size: Number(file.size) || 0 };
+    rarPkgSetDiagnostics(null);
     rarPkgArchiveBusy = true; rarPkgRefreshControls();
     els.rarPkgStatus.textContent = 'Preparing local RAR upload…';
     els.rarPkgArchiveProgressWrap.hidden = false; els.rarPkgArchiveProgressBar.style.width = '0%';
@@ -3108,7 +3155,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       }
     } catch (err) {
       els.rarPkgStatus.textContent = err.message || String(err);
-      if (/No existing \.pkg files/i.test(els.rarPkgStatus.textContent)) await rarPkgDiscardPendingArchive();
+      rarPkgSetDiagnostics(err.diagnostics || rarPkgFallbackDiagnostics('RAR upload or scan', els.rarPkgStatus.textContent));
+      if (/No existing \.pkg files|No direct \.pkg entry/i.test(els.rarPkgStatus.textContent)) await rarPkgDiscardPendingArchive();
       if (rarPkgPendingArchiveId) els.rarPkgStatus.textContent += ' Enter the archive password above if required, then choose Retry scan. The staged archive is kept locally for retry.';
     } finally {
       rarPkgArchiveBusy = false; els.rarPkgArchiveProgressWrap.hidden = true; rarPkgRefreshControls();
@@ -3121,7 +3169,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     try { await rarPkgScanPendingArchive(); }
     catch (err) {
       els.rarPkgStatus.textContent = err.message || String(err);
-      if (/No existing \.pkg files/i.test(els.rarPkgStatus.textContent)) await rarPkgDiscardPendingArchive();
+      rarPkgSetDiagnostics(err.diagnostics || rarPkgFallbackDiagnostics('RAR retry scan', els.rarPkgStatus.textContent));
+      if (/No existing \.pkg files|No direct \.pkg entry/i.test(els.rarPkgStatus.textContent)) await rarPkgDiscardPendingArchive();
       if (rarPkgPendingArchiveId) els.rarPkgStatus.textContent += ' Check the password and retry, or choose another RAR.';
     } finally { rarPkgArchiveBusy = false; rarPkgRefreshControls(); }
   });
@@ -3164,8 +3213,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       els.rarPkgReadyWrap.hidden = false;
       els.rarPkgReadyWrap.classList.add('is-complete');
       els.rarPkgStatus.textContent = 'Extraction complete. Download the PKG or send it to the current PS4 FTP destination.';
+      rarPkgSetDiagnostics(result.diagnostics || { ...(rarPkgDiagnosticObject || rarPkgFallbackDiagnostics('extract selected PKG', 'No scan report was available.')), extractionResult: 'success', extractedEntry: result.name, extractedBytes: result.size });
       celebrateCompletion();
-    } catch (err) { els.rarPkgStatus.textContent = err.message || String(err); }
+    } catch (err) {
+      els.rarPkgStatus.textContent = err.message || String(err);
+      rarPkgSetDiagnostics(err.diagnostics || { ...(rarPkgDiagnosticObject || rarPkgFallbackDiagnostics('extract selected PKG', els.rarPkgStatus.textContent)), extractionStage: 'extract selected PKG', extractionError: els.rarPkgStatus.textContent });
+    }
     finally { rarPkgPrepareBusy = false; rarPkgRefreshControls(); }
   });
   els.rarPkgAnotherBtn.addEventListener('click', async () => {
@@ -3175,6 +3228,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     await rarPkgDiscardSession();
     await rarPkgDiscardPendingArchive();
     els.rarPkgPassword.value = '';
+    rarPkgCurrentArchive = null;
+    rarPkgSetDiagnostics(null);
     els.rarPkgChoice.replaceChildren();
     els.rarPkgReadyWrap.hidden = true;
     els.rarPkgReadyWrap.classList.remove('is-complete');
@@ -5020,7 +5075,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     const response = await fetch(path, { method: 'POST', headers, body: raw ? body : JSON.stringify(body) });
     let result = {};
     try { result = await response.json(); } catch (_) {}
-    if (!response.ok) throw new Error(result.error || ('Local helper returned HTTP ' + response.status));
+    if (!response.ok) {
+      const error = new Error(result.error || ('Local helper returned HTTP ' + response.status));
+      if (result.diagnostics) error.diagnostics = result.diagnostics;
+      throw error;
+    }
     return result;
   }
   async function bridgeGet(path) {
