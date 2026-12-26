@@ -209,7 +209,9 @@ def _validate_rar_password(password):
 def _rar_pkg_list_7zip(archive, password):
     binary = _rar_7zip_binary()
     try:
-        result = subprocess.run([binary, "l", "-slt", "-p", str(archive)],
+        # Do not add a bare -p switch: some 7-Zip builds interpret it as an
+        # empty password. Without -p, encrypted-archive prompts read from stdin.
+        result = subprocess.run([binary, "l", "-slt", str(archive)],
                                 input=(password + "\n").encode("utf-8"),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=300, check=False)
@@ -315,7 +317,7 @@ def _rar_extract_with_7zip(archive, entry_name, output_path, password):
     process = None
     try:
         process = subprocess.Popen(
-            [binary, "e", "-so", "-spd", "-p", str(archive), str(entry_name)],
+            [binary, "e", "-so", "-spd", str(archive), str(entry_name)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr_file,
         )
         try:

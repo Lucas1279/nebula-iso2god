@@ -357,6 +357,7 @@ class FTPRouteTests(unittest.TestCase):
             self.assertEqual(candidates, [{"entry": "folder/Existing.pkg", "name": "Existing.pkg"}])
             command, kwargs = observed[0]
             self.assertNotIn("synthetic-password", command)
+            self.assertNotIn("-p", command)
             self.assertIn(b"synthetic-password\n", kwargs["input"])
 
     def test_7zip_member_extract_streams_password_on_stdin(self):
@@ -378,6 +379,7 @@ class FTPRouteTests(unittest.TestCase):
                 output_dir, output_path, size = ftp_helper.rar_extract_pkg(archive, "Existing.pkg", "synthetic-password")
             try:
                 self.assertNotIn("synthetic-password", commands[0])
+                self.assertNotIn("-p", commands[0])
                 self.assertIn("-spd", commands[0])
                 self.assertEqual(output_path.read_bytes(), b"decrypted pkg payload")
                 self.assertEqual(size, len(b"decrypted pkg payload"))
