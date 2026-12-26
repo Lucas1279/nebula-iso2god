@@ -461,24 +461,7 @@ body.ftp-manager-dialog-open{overflow:hidden}
       <button class="mode-btn" id="taskModsMode" type="button" aria-pressed="false" hidden><b>🧩 Inspect / apply game mods</b><span>Legacy hidden workflow.</span></button>
       <button class="mode-btn" id="taskFtpMode" type="button" aria-pressed="false"><b>🗂️ Xbox FTP file manager</b><span>View, add, and remove files on the console.</span></button>
       <button class="mode-btn" id="taskPs4FtpMode" type="button" aria-pressed="false"><b>🎮 PS4 FTP PKG manager</b><span>Browse a PS4 FTP server and send PKG files.</span></button>
-      <button class="mode-btn" id="taskRarPkgMode" type="button" aria-pressed="false"><b>🗜️ RAR → existing PS4 PKG</b><span>Extract an existing .pkg, download it, or send it unchanged to PS4 FTP.</span></button>
     </div>
-    <section class="card" id="rarPkgCard" aria-labelledby="rarPkgHeading" hidden>
-      <h2 id="rarPkgHeading">🗜️ Extract an existing PKG from a RAR</h2>
-      <p class="muted small" style="line-height:1.65">This utility only extracts an existing <code>.pkg</code> member from a local RAR. It does not turn game folders/files into a PKG, create or re-sign fPKGs, or install anything. Extraction and transfer run through the local Mac helper. FTP sends the extracted PKG byte-for-byte; to use PS4 FTP, first connect in the <strong>PS4 FTP PKG manager</strong> tab.</p>
-      <div class="setup" style="margin-top:12px"><strong>1 · Choose or drop a local RAR</strong>
-        <div class="drop" id="rarPkgDropZone" tabindex="0" role="region" aria-label="Drop one RAR archive here or browse for a RAR" style="padding:34px 20px;margin-top:10px">
-          <div class="big" aria-hidden="true">🗜️</div><div class="t">Drag &amp; drop one .rar archive here</div><div class="s">The archive is copied to this computer’s local helper in chunks, then scanned for existing .pkg files. The source archive is not changed.</div>
-          <div class="btn-row" style="justify-content:center"><button class="btn primary" id="rarPkgChooseBtn" type="button">Browse for RAR…</button></div>
-        </div>
-        <input id="rarPkgFileInput" type="file" accept=".rar,application/vnd.rar,application/x-rar-compressed" hidden>
-        <div class="bar-wrap thin" id="rarPkgArchiveProgressWrap" hidden style="margin-top:9px"><div class="bar thin" id="rarPkgArchiveProgressBar" style="width:0%"></div></div>
-        <div class="muted small" id="rarPkgStatus" role="status" aria-live="polite" style="margin-top:8px">Start the local Mac helper and open its local page to enable RAR extraction.</div>
-        <div id="rarPkgChoicesWrap" hidden style="margin-top:10px"><label class="f" for="rarPkgChoice">Existing .pkg entries found in this archive</label><select id="rarPkgChoice" style="width:100%;margin-top:5px"></select><div class="btn-row"><button class="btn primary" id="rarPkgPrepareBtn" type="button" disabled>Extract selected PKG</button></div></div>
-      </div>
-      <div class="setup" id="rarPkgReadyWrap" hidden style="margin-top:12px"><strong>2 · Use the extracted PKG</strong><div class="muted small" id="rarPkgFileInfo" style="margin:6px 0 10px"></div><div class="btn-row"><a class="btn" id="rarPkgDownloadLink" href="#" download>⬇ Download extracted PKG</a><button class="btn primary" id="rarPkgUploadBtn" type="button" disabled>⬆ Send to PS4 FTP destination</button></div><div class="bar-wrap thin" id="rarPkgProgressWrap" hidden style="margin-top:12px"><div class="bar thin" id="rarPkgProgressBar" style="width:0%"></div></div><div class="muted small" id="rarPkgTransferStatus" role="status" aria-live="polite" style="margin-top:8px">The extracted PKG is temporary and will be removed when it expires or the helper closes.</div></div>
-      <p class="muted tiny" style="margin-top:12px">Password-protected, split-volume, damaged, or unsupported RAR variants may not extract. This utility does not overwrite a same-named remote FTP file.</p>
-    </section>
     <section class="card" data-workflow="ftp-manager" id="ftpManagerCard" aria-labelledby="ftpManagerHeading" hidden>
       <h2 id="ftpManagerHeading">🗂️ Xbox FTP file manager</h2>
       <p class="muted small" id="ftpManagerDescription" style="line-height:1.6">Connect to Aurora/FreeStyle Dash FTP on your trusted home LAN. Browse the selected drive, create folders, upload any file type or folders from this computer, import selected Xbox files to this computer, open/edit Aurora's launch.ini, and delete remote items. This general-purpose manager does no content-specific filtering or conversion. Direct .zip and .7z archives are unpacked locally, then their files are uploaded unchanged. FTP is unencrypted; never expose it to the internet.</p>
@@ -501,6 +484,22 @@ body.ftp-manager-dialog-open{overflow:hidden}
         <div class="grid2"><div><label class="f" for="ftpManagerRpiPort">Remote Package Installer API port</label><input id="ftpManagerRpiPort" type="text" value="12800" inputmode="numeric" autocomplete="off"></div></div>
         <div class="btn-row"><button class="btn primary" id="ftpManagerRemotePkgBtn" type="button" disabled>📦 Choose PKG / pieces &amp; install</button><button class="btn small danger" id="ftpManagerRemotePkgStopBtn" type="button" hidden>Stop serving package</button><span class="muted small" id="ftpManagerRemotePkgStatus" role="status" aria-live="polite">Start the Mac helper, enter the PS4 IP above, then choose one PKG or all numbered pieces.</span></div>
       </div>
+    <div class="setup" id="rarPkgCard" aria-labelledby="rarPkgHeading" hidden style="margin-top:12px">
+      <h3 id="rarPkgHeading" style="margin:0 0 8px">🗜️ RAR → existing PS4 PKG</h3>
+      <p class="muted small" style="line-height:1.65">This utility only extracts an existing <code>.pkg</code> member from a local RAR. It does not turn game folders/files into a PKG, create or re-sign fPKGs, or install anything. Extraction and transfer run through the local Mac helper. FTP sends the extracted PKG byte-for-byte to the current PS4 FTP folder shown below.</p>
+      <div class="setup" style="margin-top:12px"><strong>1 · Choose or drop a local RAR</strong>
+        <div class="drop" id="rarPkgDropZone" tabindex="0" role="region" aria-label="Drop one RAR archive here or browse for a RAR" style="padding:34px 20px;margin-top:10px">
+          <div class="big" aria-hidden="true">🗜️</div><div class="t">Drag &amp; drop one .rar archive here</div><div class="s">The archive is copied to this computer’s local helper in chunks, then scanned for existing .pkg files. The source archive is not changed.</div>
+          <div class="btn-row" style="justify-content:center"><button class="btn primary" id="rarPkgChooseBtn" type="button">Browse for RAR…</button></div>
+        </div>
+        <input id="rarPkgFileInput" type="file" accept=".rar,application/vnd.rar,application/x-rar-compressed" hidden>
+        <div class="bar-wrap thin" id="rarPkgArchiveProgressWrap" hidden style="margin-top:9px"><div class="bar thin" id="rarPkgArchiveProgressBar" style="width:0%"></div></div>
+        <div class="muted small" id="rarPkgStatus" role="status" aria-live="polite" style="margin-top:8px">Start the local Mac helper and open its local page to enable RAR extraction.</div>
+        <div id="rarPkgChoicesWrap" hidden style="margin-top:10px"><label class="f" for="rarPkgChoice">Existing .pkg entries found in this archive</label><select id="rarPkgChoice" style="width:100%;margin-top:5px"></select><div class="btn-row"><button class="btn primary" id="rarPkgPrepareBtn" type="button" disabled>Extract selected PKG</button></div></div>
+      </div>
+      <div class="setup" id="rarPkgReadyWrap" hidden style="margin-top:12px"><strong>2 · Use the extracted PKG</strong><div class="muted small" id="rarPkgFileInfo" style="margin:6px 0 10px"></div><div class="btn-row"><a class="btn" id="rarPkgDownloadLink" href="#" download>⬇ Download extracted PKG</a><button class="btn primary" id="rarPkgUploadBtn" type="button" disabled>⬆ Send to PS4 FTP destination</button><button class="btn" id="rarPkgAnotherBtn" type="button">↻ Process another RAR</button></div><div class="bar-wrap thin" id="rarPkgProgressWrap" hidden style="margin-top:12px"><div class="bar thin" id="rarPkgProgressBar" style="width:0%"></div></div><div class="muted small" id="rarPkgTransferStatus" role="status" aria-live="polite" style="margin-top:8px">The extracted PKG is temporary and will be removed when it expires or the helper closes.</div></div>
+      <p class="muted tiny" style="margin-top:12px">Password-protected, split-volume, damaged, or unsupported RAR variants may not extract. This utility does not overwrite a same-named remote FTP file.</p>
+    </div>
       <div class="setup ftp-manager-browser" id="ftpManagerBrowser" hidden style="margin-top:12px">
         <div class="ftp-manager-toolbar">
           <div class="ftp-manager-location"><strong>Remote location</strong><div id="ftpManagerLocation" class="muted small"></div><div id="ftpManagerBreadcrumbs" class="ftp-breadcrumbs" aria-label="Remote folder path"></div><div id="ftpManagerStorageInfo" class="ftp-manager-storage muted tiny" aria-live="polite" title="Free space is shown only if the FTP server supports the optional AVBL command.">Free space: not checked</div></div>
@@ -2197,7 +2196,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     rawFtpHost: $('rawFtpHost'), rawFtpPort: $('rawFtpPort'), rawFtpUser: $('rawFtpUser'), rawFtpPassword: $('rawFtpPassword'), rawFtpPath: $('rawFtpPath'),
     rawFtpConnectBtn: $('rawFtpConnectBtn'), rawFtpStatus: $('rawFtpStatus'), rawContentFiles: $('rawContentFiles'), rawChooseFolderBtn: $('rawChooseFolderBtn'),
     rawArchiveInput: $('rawArchiveInput'), rawArchiveBrowseBtn: $('rawArchiveBrowseBtn'), rawArchiveStatus: $('rawArchiveStatus'), rawArchiveProgressWrap: $('rawArchiveProgressWrap'), rawArchiveProgressBar: $('rawArchiveProgressBar'), rawArchiveCancelBtn: $('rawArchiveCancelBtn'),
-    taskIsoMode: $('taskIsoMode'), taskRawMode: $('taskRawMode'), taskPsxMode: $('taskPsxMode'), taskSnesMode: $('taskSnesMode'), taskModsMode: $('taskModsMode'), taskFtpMode: $('taskFtpMode'), taskPs4FtpMode: $('taskPs4FtpMode'), taskRarPkgMode: $('taskRarPkgMode'), rarPkgCard: $('rarPkgCard'), rarPkgChooseBtn: $('rarPkgChooseBtn'), rarPkgDropZone: $('rarPkgDropZone'), rarPkgFileInput: $('rarPkgFileInput'), rarPkgArchiveProgressWrap: $('rarPkgArchiveProgressWrap'), rarPkgArchiveProgressBar: $('rarPkgArchiveProgressBar'), rarPkgStatus: $('rarPkgStatus'), rarPkgChoicesWrap: $('rarPkgChoicesWrap'), rarPkgChoice: $('rarPkgChoice'), rarPkgPrepareBtn: $('rarPkgPrepareBtn'), rarPkgReadyWrap: $('rarPkgReadyWrap'), rarPkgFileInfo: $('rarPkgFileInfo'), rarPkgDownloadLink: $('rarPkgDownloadLink'), rarPkgUploadBtn: $('rarPkgUploadBtn'), rarPkgProgressWrap: $('rarPkgProgressWrap'), rarPkgProgressBar: $('rarPkgProgressBar'), rarPkgTransferStatus: $('rarPkgTransferStatus'), heroIsoIntro: $('heroIsoIntro'), heroPsxIntro: $('heroPsxIntro'), heroSnesIntro: $('heroSnesIntro'), heroModsIntro: $('heroModsIntro'), heroFtpIntro: $('heroFtpIntro'), isoSteps: $('isoSteps'), rawSteps: $('rawSteps'), psxSteps: $('psxSteps'), snesSteps: $('snesSteps'), modsSteps: $('modsSteps'), ftpManagerSteps: $('ftpManagerSteps'), supportBadges: $('supportBadges'), appBuildLabel: $('appBuildLabel'), footerBuildLabel: $('footerBuildLabel'),
+    taskIsoMode: $('taskIsoMode'), taskRawMode: $('taskRawMode'), taskPsxMode: $('taskPsxMode'), taskSnesMode: $('taskSnesMode'), taskModsMode: $('taskModsMode'), taskFtpMode: $('taskFtpMode'), taskPs4FtpMode: $('taskPs4FtpMode'), rarPkgCard: $('rarPkgCard'), rarPkgChooseBtn: $('rarPkgChooseBtn'), rarPkgDropZone: $('rarPkgDropZone'), rarPkgFileInput: $('rarPkgFileInput'), rarPkgArchiveProgressWrap: $('rarPkgArchiveProgressWrap'), rarPkgArchiveProgressBar: $('rarPkgArchiveProgressBar'), rarPkgStatus: $('rarPkgStatus'), rarPkgChoicesWrap: $('rarPkgChoicesWrap'), rarPkgChoice: $('rarPkgChoice'), rarPkgPrepareBtn: $('rarPkgPrepareBtn'), rarPkgReadyWrap: $('rarPkgReadyWrap'), rarPkgFileInfo: $('rarPkgFileInfo'), rarPkgDownloadLink: $('rarPkgDownloadLink'), rarPkgUploadBtn: $('rarPkgUploadBtn'), rarPkgAnotherBtn: $('rarPkgAnotherBtn'), rarPkgProgressWrap: $('rarPkgProgressWrap'), rarPkgProgressBar: $('rarPkgProgressBar'), rarPkgTransferStatus: $('rarPkgTransferStatus'), heroIsoIntro: $('heroIsoIntro'), heroPsxIntro: $('heroPsxIntro'), heroSnesIntro: $('heroSnesIntro'), heroModsIntro: $('heroModsIntro'), heroFtpIntro: $('heroFtpIntro'), isoSteps: $('isoSteps'), rawSteps: $('rawSteps'), psxSteps: $('psxSteps'), snesSteps: $('snesSteps'), modsSteps: $('modsSteps'), ftpManagerSteps: $('ftpManagerSteps'), supportBadges: $('supportBadges'), appBuildLabel: $('appBuildLabel'), footerBuildLabel: $('footerBuildLabel'),
     ftpManagerCard: $('ftpManagerCard'), ftpManagerRemotePkgPanel: $('ftpManagerRemotePkgPanel'), ftpManagerRpiPort: $('ftpManagerRpiPort'), ftpManagerRemotePkgBtn: $('ftpManagerRemotePkgBtn'), ftpManagerRemotePkgStopBtn: $('ftpManagerRemotePkgStopBtn'), ftpManagerRemotePkgStatus: $('ftpManagerRemotePkgStatus'), ftpManagerBrowser: $('ftpManagerBrowser'), ftpManagerHost: $('ftpManagerHost'), ftpManagerPort: $('ftpManagerPort'), ftpManagerUser: $('ftpManagerUser'), ftpManagerPassword: $('ftpManagerPassword'), ftpManagerBasePath: $('ftpManagerBasePath'), ftpManagerRemember: $('ftpManagerRemember'), ftpManagerConnectBtn: $('ftpManagerConnectBtn'), ftpManagerStatus: $('ftpManagerStatus'), ftpManagerLocation: $('ftpManagerLocation'), ftpManagerStorageInfo: $('ftpManagerStorageInfo'), ftpManagerBreadcrumbs: $('ftpManagerBreadcrumbs'), ftpManagerUpBtn: $('ftpManagerUpBtn'), ftpManagerRefreshBtn: $('ftpManagerRefreshBtn'), ftpManagerBackBtn: $('ftpManagerBackBtn'), ftpManagerForwardBtn: $('ftpManagerForwardBtn'), ftpManagerMkdirBtn: $('ftpManagerMkdirBtn'), ftpManagerPs4PluginsFolderBtn: $('ftpManagerPs4PluginsFolderBtn'), ftpManagerUploadBtn: $('ftpManagerUploadBtn'), ftpManagerUploadFolderBtn: $('ftpManagerUploadFolderBtn'), ftpManagerDownloadBtn: $('ftpManagerDownloadBtn'), ftpManagerCopyDesktopBtn: $('ftpManagerCopyDesktopBtn'), ftpManagerPrepareDragBtn: $('ftpManagerPrepareDragBtn'), ftpManagerEditBtn: $('ftpManagerEditBtn'), ftpManagerDeleteBtn: $('ftpManagerDeleteBtn'), ftpManagerFilesInput: $('ftpManagerFilesInput'), ftpManagerModal: $('ftpManagerModal'), ftpManagerModalCard: $('ftpManagerModalCard'), ftpManagerModalTitle: $('ftpManagerModalTitle'), ftpManagerModalMessage: $('ftpManagerModalMessage'), ftpManagerPromptWrap: $('ftpManagerPromptWrap'), ftpManagerPromptInput: $('ftpManagerPromptInput'), ftpManagerEditorWrap: $('ftpManagerEditorWrap'), ftpManagerEditorText: $('ftpManagerEditorText'), ftpManagerModalCancel: $('ftpManagerModalCancel'), ftpManagerModalConfirm: $('ftpManagerModalConfirm'), ftpManagerFolderInput: $('ftpManagerFolderInput'), ftpManagerDropZone: $('ftpManagerDropZone'), ftpManagerSearch: $('ftpManagerSearch'), ftpManagerJumpPath: $('ftpManagerJumpPath'), ftpManagerJumpBtn: $('ftpManagerJumpBtn'), ftpManagerActivity: $('ftpManagerActivity'), ftpManagerActivityProgressWrap: $('ftpManagerActivityProgressWrap'), ftpManagerActivityProgressBar: $('ftpManagerActivityProgressBar'), ftpManagerTableBody: $('ftpManagerTableBody'), ftpManagerEmpty: $('ftpManagerEmpty'), ftpManagerSelectAll: $('ftpManagerSelectAll'), ftpManagerUseIsoBtn: $('ftpManagerUseIsoBtn'), ftpManagerUseXblaBtn: $('ftpManagerUseXblaBtn'), ftpManagerUsePs1Btn: $('ftpManagerUsePs1Btn'), ftpManagerArchiveProgressWrap: $('ftpManagerArchiveProgressWrap'), ftpManagerArchiveProgressBar: $('ftpManagerArchiveProgressBar'), ftpManagerArchiveStatus: $('ftpManagerArchiveStatus'), ftpManagerArchiveCancelBtn: $('ftpManagerArchiveCancelBtn'),
     snesContentCard: $('snesContentCard'), snesDropZone: $('snesDropZone'), snesRomInput: $('snesRomInput'), snesArchiveInput: $('snesArchiveInput'), snesChooseRomsBtn: $('snesChooseRomsBtn'), snesChooseArchiveBtn: $('snesChooseArchiveBtn'), snesClearRomsBtn: $('snesClearRomsBtn'), snesRomSummary: $('snesRomSummary'), snesRomList: $('snesRomList'), snesArchiveStatus: $('snesArchiveStatus'), snesArchiveProgressWrap: $('snesArchiveProgressWrap'), snesArchiveProgressBar: $('snesArchiveProgressBar'), snesArchiveCancelBtn: $('snesArchiveCancelBtn'), snesFtpPreset: $('snesFtpPreset'), snesFtpPath: $('snesFtpPath'), snesFtpRomDir: $('snesFtpRomDir'), snesFtpHost: $('snesFtpHost'), snesFtpPort: $('snesFtpPort'), snesFtpUser: $('snesFtpUser'), snesFtpPassword: $('snesFtpPassword'), rememberFtpSnes: $('rememberFtpSnes'), snesFtpConnectBtn: $('snesFtpConnectBtn'), snesFtpStatus: $('snesFtpStatus'), snesUploadBtn: $('snesUploadBtn'), snesFtpLive: $('snesFtpLive'), snesFtpLiveBar: $('snesFtpLiveBar'), snesFtpLiveText: $('snesFtpLiveText'), snesFtpRetryActions: $('snesFtpRetryActions'), snesFtpRetryBtn: $('snesFtpRetryBtn'), snesFtpCancelBtn: $('snesFtpCancelBtn'),
     rawContentUploadCard: $('rawContentUploadCard'), rawFtpUploadBtn: $('rawFtpUploadBtn'), rawFtpUploadResult: $('rawFtpUploadResult'), rawFtpLive: $('rawFtpLive'), rawOverallLiveText: $('rawOverallLiveText'), rawOverallLiveBar: $('rawOverallLiveBar'), rawFtpLiveText: $('rawFtpLiveText'), rawFtpLiveBar: $('rawFtpLiveBar'), rawDropZone: $('rawDropZone'), rawSelectedFiles: $('rawSelectedFiles'),
@@ -2948,9 +2947,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
   /* ---------------- top-level workflow tabs ---------------- */
   function setTaskMode(mode) {
     if ((state.converting || state.batchRunning || state.rawUploading || state.psxBusy || state.snesBusy || state.ftpManagerBusy || state.archiveBusy || state.psxArchiveBatchActive) && mode !== state.taskMode) return;
-    state.taskMode = (mode === 'raw' || mode === 'psx' || mode === 'snes' || mode === 'ftp' || mode === 'ps4ftp' || mode === 'rarpkg') ? mode : 'iso';
+    state.taskMode = (mode === 'raw' || mode === 'psx' || mode === 'snes' || mode === 'ftp' || mode === 'ps4ftp') ? mode : 'iso';
     const ps4Ftp = state.taskMode === 'ps4ftp';
-    const rarPkg = state.taskMode === 'rarpkg';
     const ftpManager = state.taskMode === 'ftp' || ps4Ftp;
     if (ftpManager) managerSetPlatform(ps4Ftp ? 'ps4' : 'xbox');
     const iso = state.taskMode === 'iso';
@@ -2964,7 +2962,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.snesContentCard.hidden = !snes;
     els.psxDoneCard.hidden = !psx || !state.psxDoneReady;
     els.ftpManagerCard.hidden = !ftpManager;
-    els.rarPkgCard.hidden = !rarPkg;
+    els.rarPkgCard.hidden = !ps4Ftp;
     els.heroIsoIntro.classList.toggle('workflow-mode-hidden', !iso);
     els.heroPsxIntro.classList.toggle('workflow-mode-hidden', !psx);
     els.heroSnesIntro.classList.toggle('workflow-mode-hidden', !snes);
@@ -2985,7 +2983,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.taskModsMode.classList.toggle('active', mods);
     els.taskFtpMode.classList.toggle('active', state.taskMode === 'ftp');
     els.taskPs4FtpMode.classList.toggle('active', ps4Ftp);
-    els.taskRarPkgMode.classList.toggle('active', rarPkg);
     els.taskIsoMode.setAttribute('aria-pressed', iso ? 'true' : 'false');
     els.taskRawMode.setAttribute('aria-pressed', raw ? 'true' : 'false');
     els.taskPsxMode.setAttribute('aria-pressed', psx ? 'true' : 'false');
@@ -2993,7 +2990,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.taskModsMode.setAttribute('aria-pressed', mods ? 'true' : 'false');
     els.taskFtpMode.setAttribute('aria-pressed', state.taskMode === 'ftp' ? 'true' : 'false');
     els.taskPs4FtpMode.setAttribute('aria-pressed', ps4Ftp ? 'true' : 'false');
-    els.taskRarPkgMode.setAttribute('aria-pressed', rarPkg ? 'true' : 'false');
     if (mods) els.convertBtn.textContent = state.outputMode === 'game-folder' ? 'Build extracted modded game folder' : 'Build modded GOD';
     else if (!state.converting && !state.batchRunning) els.convertBtn.textContent = state.batchFiles.length > 1 ? 'Convert & upload ' + state.batchFiles.length + ' ISOs' : 'Convert ISO → GOD';
     if (state.analysis && (iso || mods)) refreshPlanAndTree();
@@ -3001,6 +2997,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     setMode(state.outputMode);
     updateConvertEnabled();
     updateSnesEnabled();
+    rarPkgRefreshControls();
   }
   els.taskIsoMode.addEventListener('click', () => setTaskMode('iso'));
   els.taskRawMode.addEventListener('click', () => setTaskMode('raw'));
@@ -3009,7 +3006,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
   els.taskModsMode.addEventListener('click', () => setTaskMode('mods'));
   els.taskFtpMode.addEventListener('click', () => setTaskMode('ftp'));
   els.taskPs4FtpMode.addEventListener('click', () => setTaskMode('ps4ftp'));
-  els.taskRarPkgMode.addEventListener('click', () => { setTaskMode('rarpkg'); rarPkgRefreshControls(); });
   let rarPkgSessionId = '';
   let rarPkgPrepared = null;
   let rarPkgUploadPoll = null;
@@ -3026,6 +3022,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.rarPkgDropZone.setAttribute('aria-disabled', !hasHelper || !!rarPkgUploadPoll || !!rarPkgArchiveBusy || !!rarPkgPrepareBusy ? 'true' : 'false');
     els.rarPkgPrepareBtn.disabled = !hasHelper || !rarPkgSessionId || els.rarPkgChoice.value === '' || !!rarPkgUploadPoll || !!rarPkgArchiveBusy || !!rarPkgPrepareBusy;
     els.rarPkgUploadBtn.disabled = !hasHelper || !rarPkgPrepared || !isPs4Connected || !!rarPkgUploadPoll || !!rarPkgPrepareBusy || !!rarPkgArchiveBusy;
+    els.rarPkgAnotherBtn.disabled = !!rarPkgUploadPoll || !!rarPkgPrepareBusy || !!rarPkgArchiveBusy;
     if (rarPkgPrepared && !isPs4Connected) els.rarPkgTransferStatus.textContent = 'Connect to PS4 in the PS4 FTP PKG manager tab first. The current target follows that manager’s selected remote folder.';
     else if (rarPkgPrepared && isPs4Connected) els.rarPkgTransferStatus.textContent = 'PS4 destination: ' + rarPkgDestinationLabel() + '. Upload preserves the extracted PKG bytes and refuses to overwrite a same-named file.';
   }
@@ -3117,6 +3114,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       els.rarPkgStatus.textContent = 'Extraction complete. Download the PKG or send it to the current PS4 FTP destination.';
     } catch (err) { els.rarPkgStatus.textContent = err.message || String(err); }
     finally { rarPkgPrepareBusy = false; rarPkgRefreshControls(); }
+  });
+  els.rarPkgAnotherBtn.addEventListener('click', async () => {
+    if (rarPkgUploadPoll || rarPkgPrepareBusy || rarPkgArchiveBusy) return;
+    els.rarPkgAnotherBtn.disabled = true;
+    await rarPkgDiscardPrepared();
+    await rarPkgDiscardSession();
+    els.rarPkgChoice.replaceChildren();
+    els.rarPkgReadyWrap.hidden = true;
+    els.rarPkgChoicesWrap.hidden = true;
+    els.rarPkgProgressWrap.hidden = true;
+    els.rarPkgStatus.textContent = 'Ready for another RAR. Choose or drop one archive above.';
+    rarPkgRefreshControls();
   });
   els.rarPkgUploadBtn.addEventListener('click', async () => {
     if (!rarPkgPrepared || !state.ftpManagerConnected || state.ftpManagerPlatform !== 'ps4') { rarPkgRefreshControls(); return; }
@@ -3245,7 +3254,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
           : 'Multi-ISO batches support Save GOD to a folder, one combined ZIP, or FTP.';
     const skippedNote = state.batchSkipped ? ' · ' + state.batchSkipped + ' unsupported file(s) ignored' : '';
     if (count === 0) {
-      els.batchSummary.textContent = 'No supported ISO files queued' + skippedNote + '. Choose .iso, .xiso, .xsf, .img, or .bin files.';
+      els.batchSummary.textContent = 'No supported ISO files queued' + skippedNote + '. Choose .iso, .xiso, .xsf, .img, or .bin files. RAR is not an ISO input; for an existing PS4 .pkg inside a RAR, use the RAR utility in the PS4 FTP PKG manager.';
       els.batchNote.textContent = '';
       els.batchQueueList.replaceChildren();
       return;
@@ -4010,7 +4019,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.snesUploadBtn.disabled = !ready || !ftpReady || blocked;
     els.snesUploadBtn.textContent = state.snesBusy ? 'Uploading ROM data…' : 'Upload ' + (state.snesRoms.length || '') + (state.snesRoms.length ? ' ROM' + (state.snesRoms.length === 1 ? '' : 's') + ' (data unchanged)' : ' ROMs (data unchanged)');
     els.snesDropZone.setAttribute('data-disabled', blocked ? 'true' : 'false');
-    for (const el of [els.taskIsoMode, els.taskRawMode, els.taskPsxMode, els.taskSnesMode, els.taskModsMode, els.taskFtpMode, els.taskPs4FtpMode, els.taskRarPkgMode]) el.disabled = blocked;
+    for (const el of [els.taskIsoMode, els.taskRawMode, els.taskPsxMode, els.taskSnesMode, els.taskModsMode, els.taskFtpMode, els.taskPs4FtpMode]) el.disabled = blocked;
     for (const el of [els.snesFtpHost, els.snesFtpPort, els.snesFtpUser, els.snesFtpPassword, els.snesFtpPath, els.snesFtpRomDir, els.snesFtpPreset]) el.disabled = state.snesBusy;
   }
   async function handleSnesImport(fileList, { allowArchive = true } = {}) {
@@ -4862,7 +4871,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     state.batchStartTime = 0; state.batchEndTime = 0; state.analysis = null;
     if (!files.length) {
       updateBatchHint();
-      showError('No supported ISO/XISO/XSF image files were selected. Choose .iso, .xiso, .xsf, .img, or .bin files.');
+      const rarHint = incoming.some(file => /\.rar$/i.test(file.name))
+        ? ' RAR is not an ISO input. If the archive contains an existing PS4 .pkg, use PS4 FTP PKG manager → RAR → existing PS4 PKG; this extracts only an existing PKG and does not convert the RAR.' : '';
+      showError('No supported ISO/XISO/XSF image files were selected. Choose .iso, .xiso, .xsf, .img, or .bin files.' + rarHint);
       updateConvertEnabled();
       return;
     }
@@ -5704,7 +5715,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     for (const el of [els.ftpManagerHost, els.ftpManagerPort, els.ftpManagerUser, els.ftpManagerPassword, els.ftpManagerBasePath, els.ftpManagerRemember]) el.disabled = !!busy;
     for (const el of [els.ftpManagerUpBtn, els.ftpManagerRefreshBtn, els.ftpManagerBackBtn, els.ftpManagerForwardBtn, els.ftpManagerMkdirBtn, els.ftpManagerPs4PluginsFolderBtn, els.ftpManagerUploadBtn, els.ftpManagerUploadFolderBtn, els.ftpManagerDownloadBtn, els.ftpManagerCopyDesktopBtn, els.ftpManagerPrepareDragBtn, els.ftpManagerEditBtn, els.ftpManagerDeleteBtn, els.ftpManagerFilesInput, els.ftpManagerFolderInput, els.ftpManagerSelectAll, els.ftpManagerSearch, els.ftpManagerJumpPath, els.ftpManagerJumpBtn]) el.disabled = !!busy || !state.ftpManagerConnected;
     els.ftpManagerConnectBtn.disabled = !!busy || !state.ftpToken;
-    for (const el of [els.taskIsoMode, els.taskRawMode, els.taskPsxMode, els.taskSnesMode, els.taskFtpMode, els.taskPs4FtpMode, els.taskRarPkgMode]) el.disabled = !!busy;
+    for (const el of [els.taskIsoMode, els.taskRawMode, els.taskPsxMode, els.taskSnesMode, els.taskFtpMode, els.taskPs4FtpMode]) el.disabled = !!busy;
     els.ftpManagerUseIsoBtn.disabled = !!busy || !state.ftpManagerConnected;
     els.ftpManagerUseXblaBtn.disabled = !!busy || !state.ftpManagerConnected;
     els.ftpManagerUsePs1Btn.disabled = !!busy || !state.ftpManagerConnected;
@@ -6377,7 +6388,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       els.ftpManagerStatus.classList.remove('is-connected');
       els.ftpManagerBrowser.hidden = true;
       managerSetActivity('Check the ' + (isPs4 ? 'PS4 FTP service, IP, port, credentials, local network, and local helper.' : 'IP, port, credentials, drive path, and local helper.'), true);
-    } finally { managerSetBusy(false); }
+    } finally { managerSetBusy(false); rarPkgRefreshControls(); }
   }
   async function managerCreateFolder() {
     if (!state.ftpManagerConnected || state.ftpManagerBusy) return;
