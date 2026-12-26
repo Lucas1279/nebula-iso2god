@@ -6862,15 +6862,24 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     const keys = prepared.map(item => item.path.join('/').toLowerCase());
     if (new Set(keys).size !== keys.length) throw new Error('The selection has duplicate relative filenames. Choose one copy of each file.');
     const directPkgCount = state.ftpManagerPlatform === 'ps4' ? prepared.filter(item => /\.pkg$/i.test(item.path[item.path.length - 1])).length : 0;
+    const totalBytes = prepared.reduce((sum, item) => sum + item.file.size, 0);
+    const folderPaths = new Set();
+    for (const item of prepared) for (let i = 1; i < item.path.length; i++) folderPaths.add(item.path.slice(0, i).join('/'));
+    const destination = managerCurrentPath() + (targetSegments.length > state.ftpManagerSegments.length ? '/' + targetSegments.slice(state.ftpManagerSegments.length).join('/') : '');
+    const previewPaths = prepared.slice(0, 5).map(item => '  ' + item.path.join('/'));
+    if (prepared.length > previewPaths.length) previewPaths.push('  … plus ' + (prepared.length - previewPaths.length) + ' more file(s)');
     const uploadBehavior = directPkgCount
-      ? ' PS4 .pkg files will stream directly in chunks without a local staging copy; a same-named remote PKG will not be overwritten. Other files use the normal staged uploader and may replace matching names.'
-      : ' Matching remote filenames may be replaced.';
-    if (!await managerConfirm('Upload ' + prepared.length + ' file(s) into ' + managerCurrentPath() + (targetSegments.length > state.ftpManagerSegments.length ? '/' + targetSegments.slice(state.ftpManagerSegments.length).join('/') : '') + '?' + uploadBehavior, { title: 'Upload to ' + managerConsoleName(), confirmLabel: 'Upload files' })) return false;
+      ? 'PS4 .pkg files stream in chunks without a local staging copy; same-name remote PKGs are refused. Other files use the staged uploader and may replace matching names.'
+      : 'Matching remote files may be replaced.';
+    const structureSummary = folderPaths.size
+      ? folderPaths.size + ' folder(s) will be created as needed; nested paths are preserved.'
+      : 'No subfolders in this selection.';
+    const uploadMessage = 'Upload ' + prepared.length + ' file(s) (' + fmtBytes(totalBytes) + ') into ' + destination + '?\n' + structureSummary + ' Files upload one at a time in the order previewed below.\n\n' + previewPaths.join('\n') + '\n\n' + uploadBehavior;
+    if (!await managerConfirm(uploadMessage, { title: 'Upload to ' + managerConsoleName(), confirmLabel: 'Upload files' })) return false;
     managerSetBusy(true);
     try {
       let completed = 0;
       let completedBytes = 0;
-      const totalBytes = prepared.reduce((sum, item) => sum + item.file.size, 0);
       for (const item of prepared) {
         const dirs = [...targetSegments, ...item.path.slice(0, -1)];
         for (let i = targetSegments.length + 1; i <= dirs.length; i++) await managerEnsureDirectory(dirs.slice(0, i));
