@@ -343,6 +343,23 @@ def _rar_record_listing_diagnostics(diagnostics, reader, members):
     })
 
 
+def _rar_7zip_slt_records(output):
+    """Yield 7-Zip technical-list records, separated by blank lines or dash rules."""
+    fields = {}
+    for line in output.splitlines():
+        stripped = line.strip()
+        if not stripped or re.fullmatch(r"-{2,}", stripped):
+            if fields:
+                yield fields
+                fields = {}
+            continue
+        if " = " in line:
+            key, value = line.split(" = ", 1)
+            fields[key.strip()] = value.strip()
+    if fields:
+        yield fields
+
+
 def _rar_pkg_list_7zip(archive, password, diagnostics=None):
     if diagnostics is not None:
         diagnostics.update({"reader": "7-Zip", "archiveReadable": False, "passwordProvided": bool(password)})
@@ -370,14 +387,10 @@ def _rar_pkg_list_7zip(archive, password, diagnostics=None):
     candidates = []
     seen = set()
     members = []
-    # 7-Zip technical listing uses blocks separated by dashed lines, with
-    # Path/Size/Attributes fields for each member.
-    for block in re.split(r"\r?\n-{5,}\r?\n", output):
-        fields = {}
-        for line in block.splitlines():
-            if " = " in line:
-                key, value = line.split(" = ", 1)
-                fields[key.strip()] = value.strip()
+    # In real 7-Zip `-slt` output, entries are separated by blank lines; the
+    # archive header uses a short `--` rule. Parse both formats explicitly so
+    # neighboring file entries are not merged into the final directory record.
+    for fields in _rar_7zip_slt_records(output):
         name = fields.get("Path", "").replace("\\", "/")
         if not name or (fields.get("Type") and "Attributes" not in fields):
             continue

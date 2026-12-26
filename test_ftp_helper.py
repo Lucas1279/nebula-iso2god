@@ -452,12 +452,12 @@ class FTPRouteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             archive = Path(temp_dir) / "encrypted.rar"
             archive.write_bytes(b"fixture")
-            output = (b"Listing archive: encrypted.rar\n\n----------\n"
-                      b"Path = encrypted.rar\nType = Rar\nPhysical Size = 999\n\n----------\n"
-                      b"Path = folder/Existing.pkg\nSize = 123\nEncrypted = +\n"
-                      b"Attributes = A\n\n----------\n"
-                      b"Path = nested/\nSize = 0\nAttributes = D\n\n----------\n"
-                      b"Path = nested/part.pkg.001\nSize = 40\nAttributes = A\n\n----------\n")
+            output = (b"Listing archive: encrypted.rar\n\n--\n"
+                      b"Path = encrypted.rar\nType = Rar\nPhysical Size = 999\n"
+                      b"\n\nPath = folder/Note.txt\nSize = 7\nEncrypted = +\nAttributes = A\n"
+                      b"\n\nPath = folder/Existing.pkg\nSize = 123\nEncrypted = +\nAttributes = A\n"
+                      b"\n\nPath = nested/\nFolder = +\nSize = 0\nAttributes = D\n"
+                      b"\n\nPath = nested/part.pkg.001\nSize = 40\nAttributes = A\n")
             observed = []
             diagnostics = {}
             def fake_run(command, **kwargs):
@@ -469,7 +469,7 @@ class FTPRouteTests(unittest.TestCase):
             self.assertEqual(candidates, [{"entry": "folder/Existing.pkg", "name": "Existing.pkg"}])
             self.assertEqual(diagnostics["reader"], "7-Zip")
             self.assertTrue(diagnostics["archiveReadable"])
-            self.assertEqual(diagnostics["memberCount"], 3)
+            self.assertEqual(diagnostics["memberCount"], 4)
             self.assertEqual(diagnostics["pkgEntriesFound"], 1)
             self.assertEqual(diagnostics["packageLikeNamesNotEndingInPkg"], ["nested/part.pkg.001"])
             self.assertNotIn("synthetic-password", str(diagnostics))
