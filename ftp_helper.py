@@ -487,7 +487,7 @@ def _bsdtar_escape_member_pattern(entry_name):
     return "".join(escaped)
 
 
-def _rar_extract_with_7zip(archive, entry_name, output_path, password):
+def _rar_extract_with_7zip(archive, entry_name, output_path, password, progress_callback=None):
     binary = _rar_7zip_binary()
     stderr_file = tempfile.TemporaryFile()
     total = 0
@@ -512,6 +512,8 @@ def _rar_extract_with_7zip(archive, entry_name, output_path, password):
                     process.kill(); process.wait()
                     raise ValueError("The extracted package exceeds the 100 GiB safety limit.")
                 output.write(block)
+                if progress_callback:
+                    progress_callback(total)
         try:
             return_code = process.wait(timeout=600)
         except subprocess.TimeoutExpired as exc:
@@ -534,7 +536,7 @@ def _rar_extract_with_7zip(archive, entry_name, output_path, password):
         stderr_file.close()
 
 
-def rar_extract_pkg(archive_path, entry_name, password=""):
+def rar_extract_pkg(archive_path, entry_name, password="", progress_callback=None):
     """Extract one listed PKG member without unpacking arbitrary archive paths."""
     archive = Path(archive_path).resolve(strict=True)
     password = _validate_rar_password(password)
@@ -546,12 +548,12 @@ def rar_extract_pkg(archive_path, entry_name, password=""):
     output_path = temp_dir / safe_name
     try:
         if password:
-            total = _rar_extract_with_7zip(archive, entry_name, output_path, password)
+            total = _rar_extract_with_7zip(archive, entry_name, output_path, password, progress_callback)
             return temp_dir, output_path, total
         try:
             bsdtar = _rar_bsdtar()
         except RuntimeError:
-            total = _rar_extract_with_7zip(archive, entry_name, output_path, "")
+            total = _rar_extract_with_7zip(archive, entry_name, output_path, "", progress_callback)
             return temp_dir, output_path, total
         stderr_file = tempfile.TemporaryFile()
         total = 0
@@ -570,6 +572,8 @@ def rar_extract_pkg(archive_path, entry_name, password=""):
                         process.kill(); process.wait()
                         raise ValueError("The extracted package exceeds the 100 GiB safety limit.")
                     output.write(block)
+                    if progress_callback:
+                        progress_callback(total)
             try:
                 return_code = process.wait(timeout=600)
             except subprocess.TimeoutExpired as exc:
@@ -582,7 +586,7 @@ def rar_extract_pkg(archive_path, entry_name, password=""):
             try:
                 # 7-Zip handles encrypted RAR members and some variants which
                 # libarchive can list but cannot decompress.
-                total = _rar_extract_with_7zip(archive, entry_name, output_path, "")
+                total = _rar_extract_with_7zip(archive, entry_name, output_path, "", progress_callback)
                 return temp_dir, output_path, total
             except Exception as fallback_error:
                 low = (detail + " " + str(fallback_error)).lower()
@@ -1144,7 +1148,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 or self.path.startswith("/api/drag-export/chunk?") or self.path.startswith("/api/drag-export/file/")
                 or self.path.startswith("/api/local-output/file/chunk?")
                 or self.path.startswith("/api/rar-pkg/archive/chunk?")
-                or self.path.startswith("/api/rar-pkg/upload/status?")):
+                or self.path.startswith("/api/rar-pkg/upload/status?")
+                or self.path.startswith("/api/rar-pkg/extract/status?")):
             return
         # Never log request bodies or FTP credentials.
         print("[bridge] " + (fmt % args))
@@ -1336,6 +1341,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return send_json(self, 404, {"error": "No RAR package FTP upload status exists."})
                 status = {key: item.get(key) for key in ("state", "sent", "expected", "name", "error")}
             return send_json(self, 200, status)
+        if parsed.path == "/api/rar-pkg/extract/status":
+            if not self._authorized():
+                return
+            ident = urllib.parse.parse_qs(parsed.query).get("id", [""])[0]
+            with LOCK:
+                session = RAR_PKG_SESSIONS.get(ident)
+                progress = dict(session.get("extractProgress", {})) if session else None
+            if progress is None:
+                return send_json(self, 404, {"error": "No active RAR extraction status exists."})
+            return send_json(self, 200, progress)
         if parsed.path == "/api/direct-ftp/pkg/status":
             if not self._authorized():
                 return
@@ -1543,9 +1558,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     archive_path = session["archive"]
                     candidate = dict(candidates[index])
                     diagnostics = dict(session.get("diagnostics", {}))
+                    selected_entry_key = str(candidate["entry"]).replace(chr(92), "/").casefold()
+                    expected_size = 0
+                    for member in diagnostics.get("members", []):
+                        if str(member.get("name", "")).replace(chr(92), "/").casefold() == selected_entry_key:
+                            try: expected_size = max(0, int(member.get("bytes", 0)))
+                            except (TypeError, ValueError): expected_size = 0
+                            break
+                    session["extractProgress"] = {"state": "extracting", "sent": 0, "expected": expected_size}
+                def report_extract_progress(sent):
+                    with LOCK:
+                        active_session = RAR_PKG_SESSIONS.get(session_id)
+                        progress = active_session.get("extractProgress") if active_session else None
+                        if progress and progress.get("state") == "extracting":
+                            progress["sent"] = max(0, int(sent))
                 try:
-                    temp_dir, output_path, size = rar_extract_pkg(archive_path, candidate["entry"], password)
+                    temp_dir, output_path, size = rar_extract_pkg(archive_path, candidate["entry"], password,
+                                                                   progress_callback=report_extract_progress)
                 except Exception as exc:
+                    with LOCK:
+                        active_session = RAR_PKG_SESSIONS.get(session_id)
+                        if active_session and active_session.get("extractProgress"):
+                            active_session["extractProgress"]["state"] = "failed"
                     diagnostics.update({"scanStage": "extract selected PKG", "extractionResult": "failed",
                                         "selectedEntry": _rar_member_name_for_log(candidate["entry"]),
                                         "passwordProvided": bool(password)})
@@ -1557,6 +1591,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     "extractedBytes": size, "passwordProvided": bool(password)})
                 ident = secrets.token_urlsafe(24)
                 with LOCK:
+                    active_session = RAR_PKG_SESSIONS.get(session_id)
+                    if active_session:
+                        progress = active_session.setdefault("extractProgress", {})
+                        progress.update({"state": "complete", "sent": size,
+                                         "expected": int(progress.get("expected") or size)})
                     RAR_PKG_FILES[ident] = {"path": str(output_path), "tempDir": str(temp_dir),
                                             "name": candidate["name"], "size": size,
                                             "expires": time.time() + RAR_PKG_SESSION_TTL_SECONDS}

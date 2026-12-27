@@ -494,13 +494,16 @@ class FTPRouteTests(unittest.TestCase):
                 def kill(self): pass
             with patch.object(ftp_helper, "_rar_7zip_binary", return_value="/fake/7zz"), \
                  patch.object(ftp_helper.subprocess, "Popen", FakeProcess):
-                output_dir, output_path, size = ftp_helper.rar_extract_pkg(archive, "Existing.pkg", "synthetic-password")
+                progress = []
+                output_dir, output_path, size = ftp_helper.rar_extract_pkg(
+                    archive, "Existing.pkg", "synthetic-password", progress_callback=progress.append)
             try:
                 self.assertNotIn("synthetic-password", commands[0])
                 self.assertNotIn("-p", commands[0])
                 self.assertIn("-spd", commands[0])
                 self.assertEqual(output_path.read_bytes(), b"decrypted pkg payload")
                 self.assertEqual(size, len(b"decrypted pkg payload"))
+                self.assertEqual(progress, [len(b"decrypted pkg payload")])
             finally:
                 import shutil
                 shutil.rmtree(output_dir, ignore_errors=True)
@@ -536,8 +539,9 @@ class FTPRouteTests(unittest.TestCase):
             extract_dir.mkdir()
             extracted = extract_dir / "Existing.pkg"
             payload = b"PKG bytes stay exactly the same\x00\xff"
-            def fake_extract(_archive, _entry, _password=""):
+            def fake_extract(_archive, _entry, _password="", progress_callback=None):
                 extracted.write_bytes(payload)
+                if progress_callback: progress_callback(len(payload))
                 return extract_dir, extracted, len(payload)
             with (
                 patch.object(ftp_helper, "choose_rar_archive", return_value=archive),
@@ -548,6 +552,13 @@ class FTPRouteTests(unittest.TestCase):
                 self.assertEqual(selected["candidates"][0]["name"], "Existing.pkg")
                 prepared = self.post("/api/rar-pkg/prepare", {"sessionId": selected["sessionId"], "index": 0})
                 self.assertEqual(prepared["size"], len(payload))
+                progress_request = Request(self.url + "/api/rar-pkg/extract/status?id=" + selected["sessionId"],
+                                           headers={"X-Nebula-Token": ftp_helper.TOKEN})
+                with urlopen(progress_request, timeout=3) as response:
+                    progress_status = json.loads(response.read())
+                self.assertEqual(progress_status["state"], "complete")
+                self.assertEqual(progress_status["sent"], len(payload))
+                self.assertEqual(progress_status["expected"], len(payload))
                 with urlopen(self.url + prepared["downloadUrl"], timeout=3) as response:
                     self.assertEqual(response.read(), payload)
                     self.assertIn("attachment", response.headers["Content-Disposition"])
