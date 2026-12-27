@@ -504,11 +504,11 @@ body.ftp-manager-dialog-open{overflow:hidden}
       <div class="setup" style="margin-top:12px"><strong>1 · Choose or drop a local RAR</strong>
         <label class="f" for="rarPkgPassword" style="display:block;margin-top:9px">Archive password (only if required)</label><input id="rarPkgPassword" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Leave blank for an unencrypted RAR" style="width:100%;margin-top:5px">
         <div class="muted tiny" style="margin-top:4px">Password stays in this local page and is sent only to the local helper. Encrypted RARs require the 7-Zip command-line tool (on Mac: <code>brew install sevenzip</code>).</div>
-        <div class="drop" id="rarPkgDropZone" tabindex="0" role="region" aria-label="Drop one RAR archive here or browse for a RAR" style="padding:34px 20px;margin-top:10px">
-          <div class="big" aria-hidden="true">🗜️</div><div class="t">Drag &amp; drop one .rar archive here</div><div class="s">The archive is copied to this computer’s local helper in chunks, then scanned for existing .pkg files. The source archive is not changed.</div>
-          <div class="btn-row" style="justify-content:center"><button class="btn primary" id="rarPkgChooseBtn" type="button">Browse for RAR…</button></div>
+        <div class="drop" id="rarPkgDropZone" tabindex="0" role="region" aria-label="Drop one RAR archive or every part of one multipart RAR set, or browse" style="padding:34px 20px;margin-top:10px">
+          <div class="big" aria-hidden="true">🗜️</div><div class="t">Drop one .rar or all parts of one multipart RAR</div><div class="s">For split sets, select or drop every matching <code>.part1.rar</code>, <code>.part2.rar</code>, and following volume together. The site orders the parts, stages them side-by-side locally, then scans the first volume. Your originals stay unchanged.</div>
+          <div class="btn-row" style="justify-content:center"><button class="btn primary" id="rarPkgChooseBtn" type="button">Browse for RAR / parts…</button></div>
         </div>
-        <input id="rarPkgFileInput" type="file" accept=".rar,application/vnd.rar,application/x-rar-compressed" hidden>
+        <input id="rarPkgFileInput" type="file" accept=".rar,application/vnd.rar,application/x-rar-compressed" multiple hidden>
         <div class="bar-wrap thin" id="rarPkgArchiveProgressWrap" hidden style="margin-top:9px"><div class="bar thin" id="rarPkgArchiveProgressBar" style="width:0%"></div></div>
         <div class="muted small" id="rarPkgStatus" role="status" aria-live="polite" style="margin-top:8px">Start the local Mac helper and open its local page to enable RAR extraction.</div><div class="btn-row"><button class="btn small" id="rarPkgRetryScanBtn" type="button" hidden>↻ Retry scan with password</button></div>
         <details class="rar-pkg-diagnostics" id="rarPkgDiagnosticsDetails" hidden style="margin-top:10px"><summary>Show diagnostic details</summary><p class="muted tiny" style="margin:6px 0">Local report: archive member names and metadata only. It does not include the password or file contents, and is not sent to a remote server.</p><pre id="rarPkgDiagnosticsText" aria-label="RAR diagnostic report"></pre><div class="btn-row"><button class="btn small" id="rarPkgDiagnosticsCopyBtn" type="button">Copy diagnostic report</button></div></details>
@@ -3043,7 +3043,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.rarPkgDiagnosticsDetails.open = true;
   }
   function rarPkgFallbackDiagnostics(stage, error, extra = {}) {
-    return {
+    const report = {
       archiveName: rarPkgCurrentArchive && rarPkgCurrentArchive.name || '(unknown)',
       archiveBytes: rarPkgCurrentArchive && Number(rarPkgCurrentArchive.size) || null,
       scanStage: stage,
@@ -3052,6 +3052,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       ...extra,
       note: 'Local diagnostic summary only. Password and file contents are never included.'
     };
+    if (rarPkgCurrentArchive && rarPkgCurrentArchive.archiveParts && rarPkgCurrentArchive.archiveParts.length > 1) {
+      report.archiveVolumeCount = rarPkgCurrentArchive.archiveParts.length;
+      report.archiveParts = rarPkgCurrentArchive.archiveParts;
+    }
+    return report;
   }
   async function rarPkgCopyDiagnostics() {
     const text = els.rarPkgDiagnosticsText.textContent;
@@ -3120,7 +3125,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       els.rarPkgChoice.appendChild(option);
     }
     els.rarPkgChoicesWrap.hidden = false;
-    els.rarPkgStatus.textContent = result.candidates.length + ' existing .pkg file(s) found in ' + result.archiveName + '. Choose one to extract.';
+    const volumeCount = Number(result.diagnostics && result.diagnostics.archiveVolumeCount) || 1;
+    els.rarPkgStatus.textContent = result.candidates.length + ' existing .pkg file(s) found in ' + result.archiveName + (volumeCount > 1 ? ' (' + volumeCount + ' RAR volumes staged together)' : '') + '. Choose one to extract.';
   }
   let rarPkgArchiveBusy = false;
   let rarPkgPrepareBusy = false;
@@ -3153,32 +3159,82 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       await new Promise(resolve => setTimeout(resolve, 400));
     }
   }
-  async function rarPkgLoadArchive(file) {
-    if (!file) return;
-    if (!/\.rar$/i.test(file.name || '')) { els.rarPkgStatus.textContent = 'Choose or drop a .rar file.'; return; }
+  function rarPkgNormalizeVolumeSelection(selectedFiles) {
+    const files = Array.from(selectedFiles || []);
+    if (!files.length) throw new Error('Choose or drop a RAR archive.');
+    if (files.length > 64) throw new Error('Select no more than 64 volumes from one multipart RAR set.');
+    for (const file of files) {
+      if (!/\.rar$/i.test(file.name || '')) throw new Error('This picker supports .rar and .partN.rar volumes. Select all parts of one RAR set only.');
+      if (!(Number(file.size) > 0)) throw new Error('Each selected RAR volume must be larger than 0 bytes.');
+    }
+    const numbered = files.map(file => {
+      const match = String(file.name).match(/^(.*)\.part(\d+)\.rar$/i);
+      return { file, stem: match ? match[1] : null, number: match ? Number(match[2]) : null };
+    });
+    if (files.length === 1 && numbered[0].number !== null) {
+      throw new Error('This filename looks like a multipart RAR. Select every matching .part1.rar, .part2.rar, and following volume together.');
+    }
+    if (files.length > 1) {
+      if (numbered.some(item => item.number === null)) throw new Error('Select either one regular .rar or every numbered .partN.rar volume from one set.');
+      const stems = new Set(numbered.map(item => item.stem.toLocaleLowerCase()));
+      if (stems.size !== 1) throw new Error('The selected parts have different names. Choose all volumes from one multipart RAR set only.');
+      const numbers = numbered.map(item => item.number).sort((a, b) => a - b);
+      if (new Set(numbers).size !== numbers.length || numbers.some((number, index) => number !== index + 1)) {
+        throw new Error('Parts must include part1 and every consecutive part through the last selected volume.');
+      }
+      numbered.sort((a, b) => a.number - b.number);
+    }
+    const orderedFiles = numbered.map(item => item.file);
+    const totalBytes = orderedFiles.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+    if (totalBytes > 100 * 1024 * 1024 * 1024) throw new Error('The selected RAR set exceeds the 100 GiB total size limit.');
+    return { files: orderedFiles, totalBytes, multipart: orderedFiles.length > 1 };
+  }
+  async function rarPkgLoadArchive(selectedFiles) {
+    let selection;
+    try { selection = rarPkgNormalizeVolumeSelection(selectedFiles); }
+    catch (err) { els.rarPkgStatus.textContent = err.message || String(err); return; }
     if (!state.ftpToken) { els.rarPkgStatus.textContent = 'Start ftp_helper.py and open the local page it launches.'; return; }
     if (rarPkgArchiveBusy || rarPkgPrepareBusy || rarPkgUploadPoll) return;
-    rarPkgCurrentArchive = { name: String(file.name || 'selected.rar'), size: Number(file.size) || 0 };
+    const files = selection.files;
+    const totalBytes = selection.totalBytes;
+    rarPkgCurrentArchive = {
+      name: String(files[0].name || 'selected.rar'), size: totalBytes,
+      archiveParts: files.map(file => ({ name: String(file.name), bytes: Number(file.size) || 0 }))
+    };
     rarPkgSetDiagnostics(null);
     rarPkgArchiveBusy = true; rarPkgRefreshControls();
-    els.rarPkgStatus.textContent = 'Preparing local RAR upload…';
+    els.rarPkgStatus.textContent = selection.multipart
+      ? 'Preparing a ' + files.length + '-volume multipart RAR upload…'
+      : 'Preparing local RAR upload…';
     els.rarPkgArchiveProgressWrap.hidden = false; els.rarPkgArchiveProgressBar.style.width = '0%';
     try {
       await rarPkgDiscardPrepared(); await rarPkgDiscardSession(); await rarPkgDiscardPendingArchive();
       els.rarPkgReadyWrap.classList.remove('is-complete');
       els.rarPkgReadyWrap.hidden = true; els.rarPkgChoicesWrap.hidden = true;
-      const begun = await bridgeRequest('/api/rar-pkg/archive/begin', { name: file.name, size: file.size });
+      const begun = await bridgeRequest('/api/rar-pkg/archive/begin', {
+        files: files.map(file => ({ name: file.name, size: file.size }))
+      });
       try {
         const chunkSize = Number(begun.chunkBytes) || 4 * 1024 * 1024;
-        for (let offset = 0; offset < file.size; offset += chunkSize) {
-          const chunk = file.slice(offset, Math.min(file.size, offset + chunkSize));
-          await bridgeRequest('/api/rar-pkg/archive/chunk?id=' + encodeURIComponent(begun.id), chunk, true);
-          const pct = Math.min(100, Math.floor((offset + chunk.size) / file.size * 100));
-          els.rarPkgArchiveProgressBar.style.width = pct + '%';
-          els.rarPkgStatus.textContent = 'Copying RAR to the local helper: ' + fmtBytes(offset + chunk.size) + ' of ' + fmtBytes(file.size) + ' (' + pct + '%)…';
+        let uploadedTotal = 0;
+        for (let partIndex = 0; partIndex < files.length; partIndex++) {
+          const file = files[partIndex];
+          for (let offset = 0; offset < file.size; offset += chunkSize) {
+            const chunk = file.slice(offset, Math.min(file.size, offset + chunkSize));
+            const chunkUrl = '/api/rar-pkg/archive/chunk?id=' + encodeURIComponent(begun.id) + '&part=' + partIndex;
+            await bridgeRequest(chunkUrl, chunk, true);
+            uploadedTotal += chunk.size;
+            const pct = Math.min(100, Math.floor(uploadedTotal / totalBytes * 100));
+            els.rarPkgArchiveProgressBar.style.width = pct + '%';
+            els.rarPkgStatus.textContent = selection.multipart
+              ? 'Copying RAR volume ' + (partIndex + 1) + ' of ' + files.length + ' (' + file.name + '): ' + fmtBytes(uploadedTotal) + ' of ' + fmtBytes(totalBytes) + ' (' + pct + '%)…'
+              : 'Copying RAR to the local helper: ' + fmtBytes(uploadedTotal) + ' of ' + fmtBytes(totalBytes) + ' (' + pct + '%)…';
+          }
         }
         rarPkgPendingArchiveId = begun.id;
-        els.rarPkgStatus.textContent = 'Scanning the RAR for existing .pkg entries…';
+        els.rarPkgStatus.textContent = selection.multipart
+          ? 'Scanning the ' + files.length + ' staged RAR volumes together for existing .pkg entries…'
+          : 'Scanning the RAR for existing .pkg entries…';
         await rarPkgScanPendingArchive();
       } catch (err) {
         if (!rarPkgPendingArchiveId) {
@@ -3190,7 +3246,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       els.rarPkgStatus.textContent = err.message || String(err);
       rarPkgSetDiagnostics(err.diagnostics || rarPkgFallbackDiagnostics('RAR upload or scan', els.rarPkgStatus.textContent));
       if (/No existing \.pkg files|No direct \.pkg entry/i.test(els.rarPkgStatus.textContent)) await rarPkgDiscardPendingArchive();
-      if (rarPkgPendingArchiveId) els.rarPkgStatus.textContent += ' Enter the archive password above if required, then choose Retry scan. The staged archive is kept locally for retry.';
+      if (rarPkgPendingArchiveId) els.rarPkgStatus.textContent += ' Enter the archive password above if required, then choose Retry scan. The staged archive set is kept locally for retry.';
     } finally {
       rarPkgArchiveBusy = false; els.rarPkgArchiveProgressWrap.hidden = true; rarPkgRefreshControls();
     }
@@ -3210,8 +3266,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
   els.rarPkgChooseBtn.addEventListener('click', () => { if (!rarPkgArchiveBusy && !rarPkgPrepareBusy && !rarPkgUploadPoll) els.rarPkgFileInput.click(); });
   els.rarPkgFileInput.addEventListener('change', () => {
     const files = Array.from(els.rarPkgFileInput.files || []); els.rarPkgFileInput.value = '';
-    if (files.length !== 1) { if (files.length > 1) els.rarPkgStatus.textContent = 'Choose one RAR archive at a time.'; return; }
-    void rarPkgLoadArchive(files[0]);
+    if (!files.length) return;
+    void rarPkgLoadArchive(files);
   });
   for (const type of ['dragenter', 'dragover']) els.rarPkgDropZone.addEventListener(type, event => {
     event.preventDefault(); if (!rarPkgArchiveBusy && !rarPkgPrepareBusy && !rarPkgUploadPoll) els.rarPkgDropZone.classList.add('dragover');
@@ -3221,8 +3277,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     event.preventDefault(); els.rarPkgDropZone.classList.remove('dragover');
     if (rarPkgArchiveBusy || rarPkgPrepareBusy || rarPkgUploadPoll) return;
     const files = Array.from((event.dataTransfer && event.dataTransfer.files) || []);
-    if (files.length !== 1) { els.rarPkgStatus.textContent = files.length ? 'Drop one RAR archive at a time.' : 'No RAR file was dropped.'; return; }
-    void rarPkgLoadArchive(files[0]);
+    if (!files.length) { els.rarPkgStatus.textContent = 'No RAR files were dropped.'; return; }
+    void rarPkgLoadArchive(files);
   });
   els.rarPkgDropZone.addEventListener('keydown', event => {
     if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('button') && !rarPkgArchiveBusy && !rarPkgPrepareBusy && !rarPkgUploadPoll) {

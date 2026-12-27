@@ -266,6 +266,49 @@ def _validate_rar_password(password):
     return value
 
 
+def _validate_rar_volume_specs(files):
+    """Validate a single RAR or a complete, consecutively numbered .partN.rar set."""
+    if not isinstance(files, list) or not 1 <= len(files) <= 64:
+        raise ValueError("Choose one RAR or between 2 and 64 parts from one multipart RAR set.")
+    specs = []
+    total = 0
+    seen_names = set()
+    for raw in files:
+        if not isinstance(raw, dict):
+            raise ValueError("Invalid RAR volume selection.")
+        name = clean_name(raw.get("name", ""))
+        if Path(name).suffix.lower() != ".rar":
+            raise ValueError("For multipart RARs, select all .partN.rar volumes together.")
+        try:
+            size = int(raw.get("size", -1))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid RAR volume size.") from exc
+        if isinstance(raw.get("size"), bool) or size <= 0:
+            raise ValueError("Every RAR volume must be larger than 0 bytes.")
+        total += size
+        if total > RAR_PKG_ARCHIVE_MAX_BYTES:
+            raise ValueError("The selected RAR set exceeds the 100 GiB total size limit.")
+        key = name.casefold()
+        if key in seen_names:
+            raise ValueError("The RAR volume selection contains a duplicate filename.")
+        seen_names.add(key)
+        match = re.fullmatch(r"(.+)\.part(\d+)\.rar", name, re.IGNORECASE)
+        specs.append({"name": name, "expected": size,
+                      "volumeNumber": int(match.group(2)) if match else None,
+                      "stem": match.group(1).casefold() if match else None})
+    if len(specs) > 1:
+        if any(spec["volumeNumber"] is None for spec in specs):
+            raise ValueError("Select one regular .rar file, or every volume named .part1.rar, .part2.rar, and so on from one set.")
+        stems = {spec["stem"] for spec in specs}
+        numbers = sorted(spec["volumeNumber"] for spec in specs)
+        if len(stems) != 1:
+            raise ValueError("The selected RAR parts have different base names; choose every part from one archive only.")
+        if numbers != list(range(1, len(numbers) + 1)):
+            raise ValueError("RAR parts must include part1 and every consecutive part through the last selected volume.")
+        specs.sort(key=lambda spec: spec["volumeNumber"])
+    return specs, total
+
+
 class RarPkgScanError(ValueError):
     """A RAR scan failure with a local-only, password-free diagnostic report."""
     def __init__(self, message, diagnostics):
@@ -1439,37 +1482,51 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if parsed.path == "/api/rar-pkg/archive/begin":
                 data = json.loads(self._body().decode("utf-8"))
-                name = clean_name(data.get("name", ""))
-                try: expected = int(data.get("size", -1))
-                except (TypeError, ValueError) as exc: raise ValueError("Invalid RAR file size.") from exc
-                if Path(name).suffix.lower() != ".rar": raise ValueError("Choose one .rar archive.")
-                if expected <= 0 or expected > RAR_PKG_ARCHIVE_MAX_BYTES:
-                    raise ValueError("RAR archive must be larger than 0 bytes and no larger than 100 GiB.")
+                raw_files = data.get("files")
+                if raw_files is None:
+                    raw_files = [{"name": data.get("name", ""), "size": data.get("size", -1)}]
+                specs, expected_total = _validate_rar_volume_specs(raw_files)
                 temp_dir = Path(tempfile.mkdtemp(prefix="nebula-rar-archive-"))
-                archive_path = temp_dir / "source.rar"
-                archive_path.touch()
+                parts = []
+                for spec in specs:
+                    part_path = temp_dir / spec["name"]
+                    part_path.touch()
+                    parts.append({"name": spec["name"], "path": str(part_path),
+                                  "expected": spec["expected"], "written": 0,
+                                  "volumeNumber": spec["volumeNumber"]})
+                archive_path = Path(parts[0]["path"])
                 ident = secrets.token_urlsafe(24)
                 with LOCK:
                     RAR_PKG_ARCHIVES[ident] = {"path": str(archive_path), "tempDir": str(temp_dir),
-                                               "name": name, "expected": expected, "written": 0,
+                                               "name": parts[0]["name"], "parts": parts,
+                                               "expected": expected_total, "written": 0,
                                                "expires": time.time() + RAR_PKG_SESSION_TTL_SECONDS}
-                return send_json(self, 200, {"id": ident, "chunkBytes": 4 * 1024 * 1024})
+                return send_json(self, 200, {"id": ident, "chunkBytes": 4 * 1024 * 1024,
+                                             "partCount": len(parts), "totalBytes": expected_total})
 
             if parsed.path == "/api/rar-pkg/archive/chunk":
-                ident = urllib.parse.parse_qs(parsed.query).get("id", [""])[0]
+                query = urllib.parse.parse_qs(parsed.query)
+                ident = query.get("id", [""])[0]
+                try: part_index = int(query.get("part", ["0"])[0])
+                except (TypeError, ValueError) as exc: raise ValueError("Invalid RAR volume index.") from exc
                 body = self._body()
                 with LOCK:
                     item = RAR_PKG_ARCHIVES.get(ident)
                     if not item or item.get("expires", 0) <= time.time():
                         raise ValueError("The RAR upload expired; choose the archive again.")
-                    if item["written"] + len(body) > item["expected"]:
-                        raise ValueError("Received more RAR bytes than expected.")
-                    with open(item["path"], "ab") as output:
+                    parts = item.get("parts", [])
+                    if part_index < 0 or part_index >= len(parts):
+                        raise ValueError("The requested RAR volume is not part of this upload.")
+                    part = parts[part_index]
+                    if part["written"] + len(body) > part["expected"]:
+                        raise ValueError("Received more bytes for this RAR volume than expected.")
+                    with open(part["path"], "ab") as output:
                         output.write(body)
+                    part["written"] += len(body)
                     item["written"] += len(body)
                     item["expires"] = time.time() + RAR_PKG_SESSION_TTL_SECONDS
-                    written = item["written"]
-                return send_json(self, 200, {"written": written})
+                    written, part_written = item["written"], part["written"]
+                return send_json(self, 200, {"written": written, "partWritten": part_written})
 
             if parsed.path == "/api/rar-pkg/archive/finish":
                 data = json.loads(self._body().decode("utf-8"))
@@ -1478,14 +1535,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     item = RAR_PKG_ARCHIVES.get(ident)
                     if not item or item.get("expires", 0) <= time.time():
                         raise ValueError("The RAR upload expired; choose the archive again.")
+                    incomplete = next((part for part in item.get("parts", [])
+                                       if part["written"] != part["expected"]), None)
+                    if incomplete:
+                        raise ValueError(f"RAR upload is incomplete for {incomplete['name']} ({incomplete['written']} of {incomplete['expected']} bytes).")
                     if item["written"] != item["expected"]:
                         raise ValueError(f"RAR upload is incomplete ({item['written']} of {item['expected']} bytes).")
                     item["expires"] = time.time() + RAR_PKG_SESSION_TTL_SECONDS
                     archive_path, archive_name, temp_dir = item["path"], item["name"], item["tempDir"]
+                    archive_parts = [{"name": part["name"], "bytes": part["expected"]} for part in item.get("parts", [])]
                 password = _validate_rar_password(data.get("password", ""))
                 diagnostics = {"archiveName": _rar_member_name_for_log(Path(archive_name).name), "archiveBytes": item["expected"],
                                "scanStage": "list members", "archiveReadable": False,
                                "passwordProvided": bool(password)}
+                if len(archive_parts) > 1:
+                    diagnostics["archiveVolumeCount"] = len(archive_parts)
+                    diagnostics["archiveParts"] = archive_parts
                 try:
                     candidates = rar_pkg_list_entries(archive_path, password, diagnostics)
                     diagnostics.setdefault("reader", "archive listing tool")

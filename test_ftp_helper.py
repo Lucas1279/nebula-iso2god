@@ -332,6 +332,45 @@ class FTPRouteTests(unittest.TestCase):
             Path(session["tempDir"]).rmdir()
             ftp_helper.RAR_PKG_SESSIONS.pop(result["sessionId"])
 
+    def test_multipart_rar_volumes_upload_in_numeric_order_and_scan_as_one_set(self):
+        payloads = [b"volume-one", b"volume-two", b"volume-three"]
+        files = [
+            {"name": "Game.part3.rar", "size": len(payloads[2])},
+            {"name": "Game.part1.rar", "size": len(payloads[0])},
+            {"name": "Game.part2.rar", "size": len(payloads[1])},
+        ]
+        def fake_list(archive, _password="", diagnostics=None):
+            self.assertEqual(Path(archive).name, "Game.part1.rar")
+            if diagnostics is not None:
+                diagnostics.update({"reader": "7-Zip", "archiveReadable": True,
+                                    "members": [{"name": "Game/Update.pkg", "type": "file", "bytes": 24}]})
+            return [{"entry": "Game/Update.pkg", "name": "Update.pkg"}]
+        with patch.object(ftp_helper, "rar_pkg_list_entries", side_effect=fake_list):
+            begun = self.post("/api/rar-pkg/archive/begin", {"files": files})
+            for index, payload in enumerate(payloads):
+                self.post_raw("/api/rar-pkg/archive/chunk?id=" + begun["id"] + "&part=" + str(index), payload)
+            result = self.post("/api/rar-pkg/archive/finish", {"id": begun["id"]})
+        self.assertEqual(result["diagnostics"]["archiveVolumeCount"], 3)
+        self.assertEqual([part["name"] for part in result["diagnostics"]["archiveParts"]],
+                         ["Game.part1.rar", "Game.part2.rar", "Game.part3.rar"])
+        session = ftp_helper.RAR_PKG_SESSIONS[result["sessionId"]]
+        self.assertEqual(Path(session["archive"]).read_bytes(), payloads[0])
+        self.assertEqual([Path(session["tempDir"], part["name"]).read_bytes() for part in result["diagnostics"]["archiveParts"]], payloads)
+        import shutil
+        shutil.rmtree(session["tempDir"], ignore_errors=True)
+        ftp_helper.RAR_PKG_SESSIONS.pop(result["sessionId"])
+
+    def test_multipart_rar_selection_rejects_gaps_and_mixed_sets(self):
+        from urllib.error import HTTPError
+        bad_sets = [
+            [{"name": "Game.part1.rar", "size": 1}, {"name": "Game.part3.rar", "size": 1}],
+            [{"name": "Game.part1.rar", "size": 1}, {"name": "Other.part2.rar", "size": 1}],
+        ]
+        for files in bad_sets:
+            with self.subTest(files=files), self.assertRaises(HTTPError) as caught:
+                self.post("/api/rar-pkg/archive/begin", {"files": files})
+            self.assertIn("RAR", caught.exception.read().decode("utf-8"))
+
     def test_rar_scan_no_pkg_error_returns_local_member_diagnostics(self):
         from urllib.error import HTTPError
         def fake_list(_archive, password="", diagnostics=None):
