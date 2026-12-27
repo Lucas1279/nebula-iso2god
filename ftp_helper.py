@@ -1142,7 +1142,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if (self.path.startswith("/api/file/chunk?") or self.path.startswith("/api/file/status?")
                 or self.path.startswith("/api/direct-ftp/pkg/chunk?") or self.path.startswith("/api/direct-ftp/pkg/status?")
                 or self.path.startswith("/api/drag-export/chunk?") or self.path.startswith("/api/drag-export/file/")
-                or self.path.startswith("/api/local-output/file/chunk?")):
+                or self.path.startswith("/api/local-output/file/chunk?")
+                or self.path.startswith("/api/rar-pkg/archive/chunk?")
+                or self.path.startswith("/api/rar-pkg/upload/status?")):
             return
         # Never log request bodies or FTP credentials.
         print("[bridge] " + (fmt % args))
