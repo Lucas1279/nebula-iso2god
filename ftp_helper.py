@@ -405,7 +405,7 @@ def _rar_pkg_list_7zip(archive, password, diagnostics=None):
         base = name.rsplit("/", 1)[-1]
         if not base or base in (".", "..") or any(ord(ch) < 32 for ch in base):
             continue
-        key = name.casefold()
+        key = name
         if key in seen:
             continue
         seen.add(key)
@@ -468,13 +468,32 @@ def rar_pkg_list_entries(path, password="", diagnostics=None):
         base = name.rsplit("/", 1)[-1]
         if not base or base in (".", "..") or any(ord(ch) < 32 for ch in base):
             continue
-        key = name.casefold()
+        key = name
         if key in seen:
             continue
         seen.add(key)
         candidates.append({"entry": name, "name": base})
         if len(candidates) > 128:
             raise ValueError("This archive contains more than 128 .pkg files. Reduce it to one archive with fewer package entries.")
+    # bsdtar lists names but not reliable member byte sizes. If 7-Zip is installed,
+    # use its structured listing as the richer source of PKG candidates and sizes;
+    # keep the successful bsdtar result when 7-Zip is unavailable or cannot read it.
+    seven_zip_metadata = {}
+    try:
+        _rar_7zip_binary()
+        seven_zip_candidates = _rar_pkg_list_7zip(archive, "", seven_zip_metadata)
+    except Exception as metadata_error:
+        seven_zip_candidates = None
+        if diagnostics is not None:
+            attempts = diagnostics.setdefault("readerAttempts", [])
+            attempts.append("7-Zip metadata listing failed")
+            diagnostics["metadataReaderError"] = _rar_safe_diagnostic_error(metadata_error, archive)
+    if seven_zip_candidates is not None:
+        candidates = seven_zip_candidates
+        if diagnostics is not None:
+            previous_attempts = list(diagnostics.get("readerAttempts", []))
+            diagnostics.update(seven_zip_metadata)
+            diagnostics["readerAttempts"] = previous_attempts + ["7-Zip metadata listing"]
     return candidates
 
 def _bsdtar_escape_member_pattern(entry_name):

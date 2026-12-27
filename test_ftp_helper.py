@@ -478,6 +478,82 @@ class FTPRouteTests(unittest.TestCase):
             self.assertNotIn("-p", command)
             self.assertIn(b"synthetic-password\n", kwargs["input"])
 
+    def test_bsdtar_listing_handles_nested_mixed_case_pkg_and_split_parts(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive = Path(temp_dir) / "plain.rar"
+            archive.write_bytes(b"fixture")
+            output = b"Updates/patch v1.PKG\nREADME.txt\nparts/fix.pkg.001\nbackup.zip\n"
+            diagnostics = {}
+            with (
+                patch.object(ftp_helper, "_rar_bsdtar", return_value="/fake/bsdtar"),
+                patch.object(ftp_helper, "_rar_7zip_binary", side_effect=RuntimeError("7-Zip unavailable")),
+                patch.object(ftp_helper.subprocess, "run",
+                             return_value=SimpleNamespace(returncode=0, stdout=output, stderr=b"")),
+            ):
+                candidates = ftp_helper.rar_pkg_list_entries(archive, "", diagnostics)
+            self.assertEqual(candidates, [{"entry": "Updates/patch v1.PKG", "name": "patch v1.PKG"}])
+            self.assertEqual(diagnostics["reader"], "bsdtar")
+            self.assertEqual(diagnostics["pkgEntriesFound"], 1)
+            self.assertEqual(diagnostics["nestedArchives"], ["backup.zip"])
+            self.assertEqual(diagnostics["packageLikeNamesNotEndingInPkg"], ["parts/fix.pkg.001"])
+            self.assertIsNone(diagnostics["members"][0].get("bytes"))
+
+    def test_unencrypted_bsdtar_scan_enriches_member_sizes_with_7zip_when_available(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive = Path(temp_dir) / "plain.rar"
+            archive.write_bytes(b"fixture")
+            slt = "\n".join([
+                "Listing archive: plain.rar", "", "--", "Path = plain.rar", "Type = Rar5", "",
+                "Path = folder/Ready.pkg", "Size = 3145728", "Attributes = A", "",
+            ]).encode("utf-8")
+            def fake_run(command, **_kwargs):
+                if command[0] == "/fake/bsdtar":
+                    return SimpleNamespace(returncode=0, stdout=b"folder/Ready.pkg\n", stderr=b"")
+                return SimpleNamespace(returncode=0, stdout=slt, stderr=b"")
+            diagnostics = {}
+            with (
+                patch.object(ftp_helper, "_rar_bsdtar", return_value="/fake/bsdtar"),
+                patch.object(ftp_helper, "_rar_7zip_binary", return_value="/fake/7zz"),
+                patch.object(ftp_helper.subprocess, "run", side_effect=fake_run),
+            ):
+                candidates = ftp_helper.rar_pkg_list_entries(archive, "", diagnostics)
+            self.assertEqual(candidates, [{"entry": "folder/Ready.pkg", "name": "Ready.pkg"}])
+            self.assertEqual(diagnostics["readerAttempts"], ["bsdtar", "7-Zip metadata listing"])
+            self.assertEqual(diagnostics["members"][0]["bytes"], 3145728)
+
+    def test_7zip_listing_variants_preserve_case_and_classify_members(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive = Path(temp_dir) / "variant.rar"
+            archive.write_bytes(b"fixture")
+            lines = [
+                "Listing archive: variant.rar", "", "--",
+                "Path = variant.rar", "Type = Rar5", "Physical Size = 99", "",
+                r"Path = Game\Update\Update.PKG", "Size = 17", "Attributes = A", "",
+                "Path = game/update/update.pkg", "Size = 19", "Attributes = A", "",
+                "Path = folder", "Folder = +", "Size = 0", "Attributes = D", "",
+                "Path = archive.zip", "Size = 40", "Attributes = A", "",
+                "Path = update.pkg.001", "Size = 8", "Attributes = A",
+            ]
+            output = "\r\n".join(lines).encode("utf-8")
+            def fake_run(_command, **_kwargs):
+                return SimpleNamespace(returncode=0, stdout=output, stderr=b"")
+            diagnostics = {}
+            with patch.object(ftp_helper, "_rar_7zip_binary", return_value="/fake/7zz"), \
+                 patch.object(ftp_helper.subprocess, "run", side_effect=fake_run):
+                candidates = ftp_helper.rar_pkg_list_entries(archive, "local-pass", diagnostics)
+            self.assertEqual([item["entry"] for item in candidates], [
+                "Game/Update/Update.PKG", "game/update/update.pkg"])
+            self.assertEqual(diagnostics["pkgEntriesFound"], 2)
+            self.assertEqual(diagnostics["directoryCount"], 1)
+            self.assertEqual(diagnostics["nestedArchives"], ["archive.zip"])
+            self.assertEqual(diagnostics["packageLikeNamesNotEndingInPkg"], ["update.pkg.001"])
+            self.assertEqual([item["bytes"] for item in diagnostics["members"] if item["type"] == "file"],
+                             [17, 19, 40, 8])
+            self.assertNotIn("local-pass", str(diagnostics))
+
     def test_7zip_member_extract_streams_password_on_stdin(self):
         import io
         with tempfile.TemporaryDirectory() as temp_dir:
