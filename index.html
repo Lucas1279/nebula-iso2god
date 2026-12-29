@@ -344,6 +344,17 @@ body.is-working .nebula,body.is-working h1,body.is-working .credit-gradient,body
 .ftp-manager-table th{position:sticky;top:0;z-index:1;background:#101a34;color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.05em}
 .ftp-manager-table tr:last-child td{border-bottom:0}
 .ftp-manager-table tr:hover td{background:rgba(110,140,220,.07)}
+.ftp-manager-ps4-view{display:flex;flex-wrap:wrap;align-items:end;gap:9px 12px;margin:10px 0;padding:11px 12px;border:1px solid rgba(103,232,249,.24);border-radius:12px;background:rgba(8,20,45,.55)}
+.ftp-manager-ps4-view[hidden]{display:none!important}
+.ftp-manager-ps4-view .view-title{flex:1 1 100%;font-size:.8rem;font-weight:800;color:#b9f2ff}
+.ftp-manager-ps4-view label{display:flex;flex-direction:column;gap:4px;font-size:.73rem;color:var(--muted)}
+.ftp-manager-ps4-view select{min-height:36px;max-width:100%;padding:6px 9px;border:1px solid var(--line);border-radius:9px;background:#101a34;color:var(--text);font:inherit}
+.ftp-manager-ps4-view .view-check{display:flex;flex-direction:row;align-items:center;gap:7px;min-height:36px}
+.ftp-manager-table-wrap.is-compact .ftp-manager-table th,.ftp-manager-table-wrap.is-compact .ftp-manager-table td{padding:4px 7px;font-size:.77rem}
+.ftp-manager-table-wrap.is-compact .ftp-manager-table th:last-child,.ftp-manager-table-wrap.is-compact .ftp-manager-table td:last-child{display:none}
+.ftp-manager-row-number{display:none;width:1%;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right!important}
+.ftp-manager-table-wrap.has-row-numbers .ftp-manager-row-number{display:table-cell}
+.ftp-manager-table th.ftp-manager-row-number{color:#a5e8ff}
 .ftp-manager-table tr.selected td{background:rgba(56,189,248,.17);box-shadow:inset 0 1px rgba(125,211,252,.16),inset 0 -1px rgba(125,211,252,.16)}
 .ftp-manager-name{padding:0;border:0;background:transparent;color:#c8f7ff;text-align:left;cursor:pointer;font:inherit;overflow-wrap:anywhere}
 .ftp-manager-name.is-dir{font-weight:750}.ftp-manager-name.is-file{font-weight:700;color:#c8f7ff;text-decoration:underline;text-decoration-color:rgba(103,232,249,.55);text-underline-offset:3px}.ftp-manager-name:disabled{opacity:.55;cursor:wait}.ftp-manager-file-label{cursor:text;text-decoration:underline;text-decoration-color:rgba(103,232,249,.28);text-underline-offset:3px}
@@ -550,6 +561,14 @@ body.ftp-manager-dialog-open{overflow:hidden}
           <div class="muted small" id="ftpManagerArchiveStatus" role="status" aria-live="polite" style="margin-top:8px">Preparing archive…</div>
           <div class="btn-row"><button class="btn small danger" id="ftpManagerArchiveCancelBtn" type="button" hidden>Cancel extraction</button></div>
         </div>
+        <div class="ftp-manager-ps4-view" id="ftpManagerPs4ViewControls" hidden aria-label="PS4 file-list display settings">
+          <div class="view-title">PS4 list display <span class="muted tiny">· affects only this on-screen listing, not files on the console</span></div>
+          <label>Sort by<select id="ftpManagerPs4Sort"><option value="name">Name (numbers in order)</option><option value="type">Kind, then name</option><option value="size">Size</option><option value="modified">Modified</option></select></label>
+          <label>Direction<select id="ftpManagerPs4Direction"><option value="asc">Ascending</option><option value="desc">Descending</option></select></label>
+          <label>Show<select id="ftpManagerPs4Filter"><option value="all">All files</option><option value="video">Videos</option><option value="pkg">PKG packages</option></select></label>
+          <label>Layout<select id="ftpManagerPs4Layout"><option value="table">Table</option><option value="compact">Compact rows</option></select></label>
+          <label class="view-check"><input id="ftpManagerPs4Numbers" type="checkbox" checked><span>Show row numbers</span></label>
+        </div>
         <div class="ftp-manager-search-row">
           <label class="small" for="ftpManagerSearch">Search this folder</label>
           <input class="ftp-manager-search-input" id="ftpManagerSearch" type="search" autocomplete="off" placeholder="Type a file or folder name…" aria-controls="ftpManagerTableBody">
@@ -560,7 +579,7 @@ body.ftp-manager-dialog-open{overflow:hidden}
           <div class="ftp-manager-activity-wrap"><div class="muted small" id="ftpManagerActivity" role="status" aria-live="polite">Connect to view folder contents.</div><div id="ftpManagerActivityProgressWrap" class="ftp-manager-activity-progress" role="progressbar" aria-label="FTP transfer progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div id="ftpManagerActivityProgressBar" class="ftp-manager-activity-progress-bar"></div></div><div class="ftp-manager-transfer-meta" id="ftpManagerTransferMeta" hidden><span id="ftpManagerTransferredText">0 B transferred</span><span class="eta" id="ftpManagerEtaText" aria-live="polite">Calculating…</span></div></div>
         </div>
         <div class="table-wrap ftp-manager-table-wrap">
-          <table class="ftp-manager-table"><thead><tr><th><input type="checkbox" id="ftpManagerSelectAll" aria-label="Select all listed items"></th><th>Name</th><th>Kind</th><th>Size</th><th>Modified</th></tr></thead><tbody id="ftpManagerTableBody"></tbody></table>
+          <table class="ftp-manager-table"><thead><tr><th><input type="checkbox" id="ftpManagerSelectAll" aria-label="Select all listed items"></th><th class="ftp-manager-row-number" aria-label="Row number">#</th><th>Name</th><th>Kind</th><th>Size</th><th>Modified</th></tr></thead><tbody id="ftpManagerTableBody"></tbody></table>
           <div id="ftpManagerEmpty" class="ftp-manager-empty" hidden>This folder is empty.</div>
         </div>
       </div>
@@ -2214,7 +2233,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     rawFtpConnectBtn: $('rawFtpConnectBtn'), rawFtpStatus: $('rawFtpStatus'), rawContentFiles: $('rawContentFiles'), rawChooseFolderBtn: $('rawChooseFolderBtn'),
     rawArchiveInput: $('rawArchiveInput'), rawArchiveBrowseBtn: $('rawArchiveBrowseBtn'), rawArchiveStatus: $('rawArchiveStatus'), rawArchiveProgressWrap: $('rawArchiveProgressWrap'), rawArchiveProgressBar: $('rawArchiveProgressBar'), rawArchiveCancelBtn: $('rawArchiveCancelBtn'),
     taskIsoMode: $('taskIsoMode'), taskRawMode: $('taskRawMode'), taskPsxMode: $('taskPsxMode'), taskSnesMode: $('taskSnesMode'), taskModsMode: $('taskModsMode'), taskFtpMode: $('taskFtpMode'), taskPs4FtpMode: $('taskPs4FtpMode'), rarPkgCard: $('rarPkgCard'), rarPkgChooseBtn: $('rarPkgChooseBtn'), rarPkgDropZone: $('rarPkgDropZone'), rarPkgFileInput: $('rarPkgFileInput'), rarPkgPassword: $('rarPkgPassword'), rarPkgRetryScanBtn: $('rarPkgRetryScanBtn'), rarPkgDiagnosticsDetails: $('rarPkgDiagnosticsDetails'), rarPkgDiagnosticsText: $('rarPkgDiagnosticsText'), rarPkgDiagnosticsCopyBtn: $('rarPkgDiagnosticsCopyBtn'), rarPkgArchiveProgressWrap: $('rarPkgArchiveProgressWrap'), rarPkgArchiveProgressBar: $('rarPkgArchiveProgressBar'), rarPkgStatus: $('rarPkgStatus'), rarPkgChoicesWrap: $('rarPkgChoicesWrap'), rarPkgChoice: $('rarPkgChoice'), rarPkgPrepareBtn: $('rarPkgPrepareBtn'), rarPkgExtractProgressWrap: $('rarPkgExtractProgressWrap'), rarPkgExtractProgressTrack: $('rarPkgExtractProgressTrack'), rarPkgExtractProgressBar: $('rarPkgExtractProgressBar'), rarPkgExtractProgressText: $('rarPkgExtractProgressText'), rarPkgReadyWrap: $('rarPkgReadyWrap'), rarPkgFileInfo: $('rarPkgFileInfo'), rarPkgDownloadLink: $('rarPkgDownloadLink'), rarPkgUploadBtn: $('rarPkgUploadBtn'), rarPkgAnotherBtn: $('rarPkgAnotherBtn'), rarPkgProgressWrap: $('rarPkgProgressWrap'), rarPkgProgressBar: $('rarPkgProgressBar'), rarPkgTransferStatus: $('rarPkgTransferStatus'), heroIsoIntro: $('heroIsoIntro'), heroPsxIntro: $('heroPsxIntro'), heroSnesIntro: $('heroSnesIntro'), heroModsIntro: $('heroModsIntro'), heroFtpIntro: $('heroFtpIntro'), isoSteps: $('isoSteps'), rawSteps: $('rawSteps'), psxSteps: $('psxSteps'), snesSteps: $('snesSteps'), modsSteps: $('modsSteps'), ftpManagerSteps: $('ftpManagerSteps'), supportBadges: $('supportBadges'), appBuildLabel: $('appBuildLabel'), footerBuildLabel: $('footerBuildLabel'),
-    ftpManagerCard: $('ftpManagerCard'), ftpManagerRemotePkgPanel: $('ftpManagerRemotePkgPanel'), ftpManagerRpiPort: $('ftpManagerRpiPort'), ftpManagerRemotePkgBtn: $('ftpManagerRemotePkgBtn'), ftpManagerRemotePkgStopBtn: $('ftpManagerRemotePkgStopBtn'), ftpManagerRemotePkgStatus: $('ftpManagerRemotePkgStatus'), ftpManagerBrowser: $('ftpManagerBrowser'), ftpManagerHost: $('ftpManagerHost'), ftpManagerPort: $('ftpManagerPort'), ftpManagerUser: $('ftpManagerUser'), ftpManagerPassword: $('ftpManagerPassword'), ftpManagerBasePath: $('ftpManagerBasePath'), ftpManagerRemember: $('ftpManagerRemember'), ftpManagerConnectBtn: $('ftpManagerConnectBtn'), ftpManagerStatus: $('ftpManagerStatus'), ftpManagerLocation: $('ftpManagerLocation'), ftpManagerStorageInfo: $('ftpManagerStorageInfo'), ftpManagerBreadcrumbs: $('ftpManagerBreadcrumbs'), ftpManagerUpBtn: $('ftpManagerUpBtn'), ftpManagerRefreshBtn: $('ftpManagerRefreshBtn'), ftpManagerBackBtn: $('ftpManagerBackBtn'), ftpManagerForwardBtn: $('ftpManagerForwardBtn'), ftpManagerMkdirBtn: $('ftpManagerMkdirBtn'), ftpManagerPs4PluginsFolderBtn: $('ftpManagerPs4PluginsFolderBtn'), ftpManagerUploadBtn: $('ftpManagerUploadBtn'), ftpManagerUploadFolderBtn: $('ftpManagerUploadFolderBtn'), ftpManagerDownloadBtn: $('ftpManagerDownloadBtn'), ftpManagerCopyDesktopBtn: $('ftpManagerCopyDesktopBtn'), ftpManagerPrepareDragBtn: $('ftpManagerPrepareDragBtn'), ftpManagerEditBtn: $('ftpManagerEditBtn'), ftpManagerDeleteBtn: $('ftpManagerDeleteBtn'), ftpManagerFilesInput: $('ftpManagerFilesInput'), ftpManagerModal: $('ftpManagerModal'), ftpManagerModalCard: $('ftpManagerModalCard'), ftpManagerModalTitle: $('ftpManagerModalTitle'), ftpManagerModalMessage: $('ftpManagerModalMessage'), ftpManagerPromptWrap: $('ftpManagerPromptWrap'), ftpManagerPromptInput: $('ftpManagerPromptInput'), ftpManagerEditorWrap: $('ftpManagerEditorWrap'), ftpManagerEditorText: $('ftpManagerEditorText'), ftpManagerModalCancel: $('ftpManagerModalCancel'), ftpManagerModalConfirm: $('ftpManagerModalConfirm'), ftpManagerFolderInput: $('ftpManagerFolderInput'), ftpManagerDropZone: $('ftpManagerDropZone'), ftpManagerSearch: $('ftpManagerSearch'), ftpManagerJumpPath: $('ftpManagerJumpPath'), ftpManagerJumpBtn: $('ftpManagerJumpBtn'), ftpManagerActivity: $('ftpManagerActivity'), ftpManagerActivityProgressWrap: $('ftpManagerActivityProgressWrap'), ftpManagerActivityProgressBar: $('ftpManagerActivityProgressBar'), ftpManagerTransferMeta: $('ftpManagerTransferMeta'), ftpManagerTransferredText: $('ftpManagerTransferredText'), ftpManagerEtaText: $('ftpManagerEtaText'), ftpManagerTableBody: $('ftpManagerTableBody'), ftpManagerEmpty: $('ftpManagerEmpty'), ftpManagerSelectAll: $('ftpManagerSelectAll'), ftpManagerUseIsoBtn: $('ftpManagerUseIsoBtn'), ftpManagerUseXblaBtn: $('ftpManagerUseXblaBtn'), ftpManagerUsePs1Btn: $('ftpManagerUsePs1Btn'), ftpManagerArchiveProgressWrap: $('ftpManagerArchiveProgressWrap'), ftpManagerArchiveProgressBar: $('ftpManagerArchiveProgressBar'), ftpManagerArchiveStatus: $('ftpManagerArchiveStatus'), ftpManagerArchiveCancelBtn: $('ftpManagerArchiveCancelBtn'),
+    ftpManagerCard: $('ftpManagerCard'), ftpManagerRemotePkgPanel: $('ftpManagerRemotePkgPanel'), ftpManagerRpiPort: $('ftpManagerRpiPort'), ftpManagerRemotePkgBtn: $('ftpManagerRemotePkgBtn'), ftpManagerRemotePkgStopBtn: $('ftpManagerRemotePkgStopBtn'), ftpManagerRemotePkgStatus: $('ftpManagerRemotePkgStatus'), ftpManagerBrowser: $('ftpManagerBrowser'), ftpManagerHost: $('ftpManagerHost'), ftpManagerPort: $('ftpManagerPort'), ftpManagerUser: $('ftpManagerUser'), ftpManagerPassword: $('ftpManagerPassword'), ftpManagerBasePath: $('ftpManagerBasePath'), ftpManagerRemember: $('ftpManagerRemember'), ftpManagerConnectBtn: $('ftpManagerConnectBtn'), ftpManagerStatus: $('ftpManagerStatus'), ftpManagerLocation: $('ftpManagerLocation'), ftpManagerStorageInfo: $('ftpManagerStorageInfo'), ftpManagerBreadcrumbs: $('ftpManagerBreadcrumbs'), ftpManagerUpBtn: $('ftpManagerUpBtn'), ftpManagerRefreshBtn: $('ftpManagerRefreshBtn'), ftpManagerBackBtn: $('ftpManagerBackBtn'), ftpManagerForwardBtn: $('ftpManagerForwardBtn'), ftpManagerMkdirBtn: $('ftpManagerMkdirBtn'), ftpManagerPs4PluginsFolderBtn: $('ftpManagerPs4PluginsFolderBtn'), ftpManagerUploadBtn: $('ftpManagerUploadBtn'), ftpManagerUploadFolderBtn: $('ftpManagerUploadFolderBtn'), ftpManagerDownloadBtn: $('ftpManagerDownloadBtn'), ftpManagerCopyDesktopBtn: $('ftpManagerCopyDesktopBtn'), ftpManagerPrepareDragBtn: $('ftpManagerPrepareDragBtn'), ftpManagerEditBtn: $('ftpManagerEditBtn'), ftpManagerDeleteBtn: $('ftpManagerDeleteBtn'), ftpManagerFilesInput: $('ftpManagerFilesInput'), ftpManagerModal: $('ftpManagerModal'), ftpManagerModalCard: $('ftpManagerModalCard'), ftpManagerModalTitle: $('ftpManagerModalTitle'), ftpManagerModalMessage: $('ftpManagerModalMessage'), ftpManagerPromptWrap: $('ftpManagerPromptWrap'), ftpManagerPromptInput: $('ftpManagerPromptInput'), ftpManagerEditorWrap: $('ftpManagerEditorWrap'), ftpManagerEditorText: $('ftpManagerEditorText'), ftpManagerModalCancel: $('ftpManagerModalCancel'), ftpManagerModalConfirm: $('ftpManagerModalConfirm'), ftpManagerFolderInput: $('ftpManagerFolderInput'), ftpManagerDropZone: $('ftpManagerDropZone'), ftpManagerSearch: $('ftpManagerSearch'), ftpManagerPs4ViewControls: $('ftpManagerPs4ViewControls'), ftpManagerPs4Sort: $('ftpManagerPs4Sort'), ftpManagerPs4Direction: $('ftpManagerPs4Direction'), ftpManagerPs4Filter: $('ftpManagerPs4Filter'), ftpManagerPs4Layout: $('ftpManagerPs4Layout'), ftpManagerPs4Numbers: $('ftpManagerPs4Numbers'), ftpManagerJumpPath: $('ftpManagerJumpPath'), ftpManagerJumpBtn: $('ftpManagerJumpBtn'), ftpManagerActivity: $('ftpManagerActivity'), ftpManagerActivityProgressWrap: $('ftpManagerActivityProgressWrap'), ftpManagerActivityProgressBar: $('ftpManagerActivityProgressBar'), ftpManagerTransferMeta: $('ftpManagerTransferMeta'), ftpManagerTransferredText: $('ftpManagerTransferredText'), ftpManagerEtaText: $('ftpManagerEtaText'), ftpManagerTableBody: $('ftpManagerTableBody'), ftpManagerEmpty: $('ftpManagerEmpty'), ftpManagerSelectAll: $('ftpManagerSelectAll'), ftpManagerUseIsoBtn: $('ftpManagerUseIsoBtn'), ftpManagerUseXblaBtn: $('ftpManagerUseXblaBtn'), ftpManagerUsePs1Btn: $('ftpManagerUsePs1Btn'), ftpManagerArchiveProgressWrap: $('ftpManagerArchiveProgressWrap'), ftpManagerArchiveProgressBar: $('ftpManagerArchiveProgressBar'), ftpManagerArchiveStatus: $('ftpManagerArchiveStatus'), ftpManagerArchiveCancelBtn: $('ftpManagerArchiveCancelBtn'),
     snesContentCard: $('snesContentCard'), snesDropZone: $('snesDropZone'), snesRomInput: $('snesRomInput'), snesArchiveInput: $('snesArchiveInput'), snesChooseRomsBtn: $('snesChooseRomsBtn'), snesChooseArchiveBtn: $('snesChooseArchiveBtn'), snesClearRomsBtn: $('snesClearRomsBtn'), snesRomSummary: $('snesRomSummary'), snesRomList: $('snesRomList'), snesArchiveStatus: $('snesArchiveStatus'), snesArchiveProgressWrap: $('snesArchiveProgressWrap'), snesArchiveProgressBar: $('snesArchiveProgressBar'), snesArchiveCancelBtn: $('snesArchiveCancelBtn'), snesFtpPreset: $('snesFtpPreset'), snesFtpPath: $('snesFtpPath'), snesFtpRomDir: $('snesFtpRomDir'), snesFtpHost: $('snesFtpHost'), snesFtpPort: $('snesFtpPort'), snesFtpUser: $('snesFtpUser'), snesFtpPassword: $('snesFtpPassword'), rememberFtpSnes: $('rememberFtpSnes'), snesFtpConnectBtn: $('snesFtpConnectBtn'), snesFtpStatus: $('snesFtpStatus'), snesUploadBtn: $('snesUploadBtn'), snesFtpLive: $('snesFtpLive'), snesFtpLiveBar: $('snesFtpLiveBar'), snesFtpLiveText: $('snesFtpLiveText'), snesFtpRetryActions: $('snesFtpRetryActions'), snesFtpRetryBtn: $('snesFtpRetryBtn'), snesFtpCancelBtn: $('snesFtpCancelBtn'),
     rawContentUploadCard: $('rawContentUploadCard'), rawFtpUploadBtn: $('rawFtpUploadBtn'), rawFtpUploadResult: $('rawFtpUploadResult'), rawFtpLive: $('rawFtpLive'), rawOverallLiveText: $('rawOverallLiveText'), rawOverallLiveBar: $('rawOverallLiveBar'), rawFtpLiveText: $('rawFtpLiveText'), rawFtpLiveBar: $('rawFtpLiveBar'), rawDropZone: $('rawDropZone'), rawSelectedFiles: $('rawSelectedFiles'),
     modsPanel: $('modsPanel'), modsChooseFilesBtn: $('modsChooseFilesBtn'), modsChooseFolderBtn: $('modsChooseFolderBtn'), modsClearBtn: $('modsClearBtn'), modsFilesInput: $('modsFilesInput'), modsFolderInput: $('modsFolderInput'), modsDropZone: $('modsDropZone'), modsStatus: $('modsStatus'), modsResultsWrap: $('modsResultsWrap'), modsResultsSummary: $('modsResultsSummary'), modsResultsBody: $('modsResultsBody'), modsWarning: $('modsWarning'),
@@ -5877,9 +5896,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.ftpManagerRemember.checked = rememberedIdentity;
 
     const ps4 = next === 'ps4';
+    managerApplyPs4ViewSettings();
     $('ftpManagerHeading').textContent = ps4 ? '🎮 PS4 FTP package manager' : '🗂️ Xbox FTP file manager';
     $('ftpManagerDescription').textContent = ps4
-      ? 'Browse your PS4 over its local FTP service. GoldHEN commonly uses port 2121 and an anonymous login, though other FTP payloads may differ. Selected .pkg files stream unchanged to the current folder one at a time without a full-size Mac staging copy; other uploads use the normal file-manager flow. The manager opens /data/pkg by default, and remote files are never auto-deleted.'
+      ? 'Browse your PS4 over its local FTP service. GoldHEN commonly uses port 2121 and an anonymous login, though other FTP payloads may differ. Files uploaded through this manager stream unchanged to the current folder in 8 MiB chunks without a full-size Mac staging copy; same-name files are refused to protect existing files. The manager opens /data/pkg by default, and remote files are never auto-deleted.'
       : 'Connect to Aurora/FreeStyle Dash FTP on your trusted home LAN. Browse the selected drive, create folders, upload any file type or folders from this computer, import selected Xbox files to this computer, open/edit Aurora\'s launch.ini, and delete remote items. This general-purpose manager does no content-specific filtering or conversion. Direct .zip and .7z archives are unpacked locally, then their files are uploaded unchanged. FTP is unencrypted; never expose it to the internet.';
     $('ftpManagerHostLabel').textContent = ps4 ? 'PS4 IP address' : 'Xbox IP address';
     $('ftpManagerPortLabel').textContent = 'FTP port';
@@ -5904,10 +5924,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     updateRemotePkgControls();
     $('ftpManagerDropTitle').textContent = ps4 ? 'Drop PKG files or other files/folders here' : 'Drop multiple files or a folder here';
     $('ftpManagerDropDescription').textContent = ps4
-      ? 'Any ordinary file type can be uploaded byte-for-byte to the current PS4 folder. Each selected PS4 .pkg streams directly in small chunks without making a full temporary copy on the Mac; matching remote PKG names are refused. ZIP/7z archives are unpacked locally and their contained files upload unchanged with the folder layout preserved; the original archive stays unchanged on your computer. Folder uploads preserve the selected top-level folder and nested structure. Other file uploads keep the normal staged flow. Multiple files upload one at a time. Drag a remote file row onto a folder row to move it, or use Import to download remote files. PS4 files are never auto-deleted.'
+      ? 'Any ordinary file type can be uploaded byte-for-byte to the current PS4 folder. Files stream directly to FTP in 8 MiB chunks without making a full-size temporary copy on the Mac; same-name remote files are refused to protect existing data. ZIP/7z archives are unpacked locally and their contained files upload unchanged with the folder layout preserved; the original archive stays unchanged on your computer. Archive extraction needs temporary browser storage roughly matching the uncompressed contents; temporary files are removed after upload or cancel. Folder uploads preserve the selected top-level folder and nested structure. Multiple files upload one at a time. Drag a remote file row onto a folder row to move it, or use Import to download remote files. PS4 files are never auto-deleted.'
       : 'Any file type uploads byte-for-byte with the selected name into the current console folder; multiple files upload one at a time and folder uploads retain the selected top-level folder (for example, Scorpion) plus every nested folder and file. Drop one .zip or .7z by itself to unpack it locally and upload its contents; the source archive is unchanged. Archives inside a folder upload stay as files. Drop onto a listed folder to upload there instead. Drag a remote file row onto a folder row to move it within console FTP, or prepare one small file for a real desktop drag-out in supported browsers. The manager does not rewrite names; the console filesystem may reject names it does not support or that are too long. Existing same-named files may be replaced.';
     $('ftpManagerUsageHelp').innerHTML = ps4
-      ? 'Use <strong>⬆ Upload files</strong>, <strong>⬆ Upload folder</strong>, or drop items into the current folder. Selected <code>.pkg</code> files stream one at a time directly to this FTP folder without a full Mac staging copy; same-name remote PKGs are refused. Other ordinary uploads use the staged uploader. A single ZIP/7z archive is unpacked locally and its contents upload unchanged, preserving nested paths. Folder uploads preserve the selected top-level folder and all nested paths. Use <strong>Import</strong> to download selected remote files. Choose <strong>🧩 GoldHEN folder</strong> to browse <code>/data/GoldHEN</code>, then select <code>plugins.ini</code> and choose <strong>Edit plugins.ini</strong> to view/change it. Other remote files are never auto-deleted; a failed direct PKG stream removes only its own partial upload when the FTP server allows it.'
+      ? 'Use <strong>⬆ Upload files</strong>, <strong>⬆ Upload folder</strong>, or drop items into the current folder. PS4 files stream one at a time directly to FTP in 8 MiB chunks—no full-size local staging copy is created. Same-name remote files are refused to protect existing files. A single ZIP/7z archive is unpacked locally and its contents upload unchanged, preserving nested paths; extracted files stream directly to FTP. Extraction temporarily needs browser storage for the uncompressed contents, then cleanup runs after upload or cancel. Folder uploads preserve the selected top-level folder and all nested paths. Use <strong>Import</strong> to download selected remote files. Choose <strong>🧩 GoldHEN folder</strong> to browse <code>/data/GoldHEN</code>, then select <code>plugins.ini</code> and choose <strong>Edit plugins.ini</strong> to view/change it. Other remote files are never auto-deleted; a failed direct stream attempts to remove only its own partial upload when the FTP server allows it.'
       : FTP_MANAGER_XBOX_USAGE_HELP;
     invalidateFtpManager(ps4 ? 'PS4 selected; connect to the PS4 FTP server to continue.' : 'Xbox selected; reconnect to the Xbox FTP server to continue.');
   }
@@ -5987,7 +6007,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
   function managerSetBusy(busy) {
     state.ftpManagerBusy = !!busy;
     for (const el of [els.ftpManagerHost, els.ftpManagerPort, els.ftpManagerUser, els.ftpManagerPassword, els.ftpManagerBasePath, els.ftpManagerRemember]) el.disabled = !!busy;
-    for (const el of [els.ftpManagerUpBtn, els.ftpManagerRefreshBtn, els.ftpManagerBackBtn, els.ftpManagerForwardBtn, els.ftpManagerMkdirBtn, els.ftpManagerPs4PluginsFolderBtn, els.ftpManagerUploadBtn, els.ftpManagerUploadFolderBtn, els.ftpManagerDownloadBtn, els.ftpManagerCopyDesktopBtn, els.ftpManagerPrepareDragBtn, els.ftpManagerEditBtn, els.ftpManagerDeleteBtn, els.ftpManagerFilesInput, els.ftpManagerFolderInput, els.ftpManagerSelectAll, els.ftpManagerSearch, els.ftpManagerJumpPath, els.ftpManagerJumpBtn]) el.disabled = !!busy || !state.ftpManagerConnected;
+    for (const el of [els.ftpManagerUpBtn, els.ftpManagerRefreshBtn, els.ftpManagerBackBtn, els.ftpManagerForwardBtn, els.ftpManagerMkdirBtn, els.ftpManagerPs4PluginsFolderBtn, els.ftpManagerUploadBtn, els.ftpManagerUploadFolderBtn, els.ftpManagerDownloadBtn, els.ftpManagerCopyDesktopBtn, els.ftpManagerPrepareDragBtn, els.ftpManagerEditBtn, els.ftpManagerDeleteBtn, els.ftpManagerFilesInput, els.ftpManagerFolderInput, els.ftpManagerSelectAll, els.ftpManagerSearch, els.ftpManagerPs4Sort, els.ftpManagerPs4Direction, els.ftpManagerPs4Filter, els.ftpManagerPs4Layout, els.ftpManagerPs4Numbers, els.ftpManagerJumpPath, els.ftpManagerJumpBtn]) el.disabled = !!busy || !state.ftpManagerConnected;
     els.ftpManagerConnectBtn.disabled = !!busy || !state.ftpToken;
     for (const el of [els.taskIsoMode, els.taskRawMode, els.taskPsxMode, els.taskSnesMode, els.taskFtpMode, els.taskPs4FtpMode]) el.disabled = !!busy;
     els.ftpManagerUseIsoBtn.disabled = !!busy || !state.ftpManagerConnected;
@@ -6045,16 +6065,80 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     els.ftpManagerLocation.textContent = state.ftpManagerCwd || managerCurrentPath();
     if (els.ftpManagerJumpPath && document.activeElement !== els.ftpManagerJumpPath) els.ftpManagerJumpPath.value = state.ftpManagerSegments.join('/');
   }
+  const FTP_MANAGER_PS4_VIEW_KEY = 'nebula.ftpManager.ps4ListView.v1';
+  function managerPs4ViewSettings() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(FTP_MANAGER_PS4_VIEW_KEY) || 'null');
+      return {
+        sort: ['name', 'type', 'size', 'modified'].includes(saved && saved.sort) ? saved.sort : 'name',
+        direction: saved && saved.direction === 'desc' ? 'desc' : 'asc',
+        filter: ['all', 'video', 'pkg'].includes(saved && saved.filter) ? saved.filter : 'all',
+        layout: saved && saved.layout === 'compact' ? 'compact' : 'table',
+        numbers: !(saved && saved.numbers === false),
+      };
+    } catch (_) { return { sort: 'name', direction: 'asc', layout: 'table', numbers: true }; }
+  }
+  function managerSavePs4ViewSettings() {
+    try {
+      localStorage.setItem(FTP_MANAGER_PS4_VIEW_KEY, JSON.stringify({
+        sort: els.ftpManagerPs4Sort.value,
+        direction: els.ftpManagerPs4Direction.value,
+        filter: els.ftpManagerPs4Filter.value,
+        layout: els.ftpManagerPs4Layout.value,
+        numbers: els.ftpManagerPs4Numbers.checked,
+      }));
+    } catch (_) {}
+  }
+  function managerApplyPs4ViewSettings() {
+    const prefs = managerPs4ViewSettings();
+    els.ftpManagerPs4Sort.value = prefs.sort;
+    els.ftpManagerPs4Direction.value = prefs.direction;
+    els.ftpManagerPs4Filter.value = prefs.filter;
+    els.ftpManagerPs4Layout.value = prefs.layout;
+    els.ftpManagerPs4Numbers.checked = prefs.numbers;
+    els.ftpManagerPs4ViewControls.hidden = state.ftpManagerPlatform !== 'ps4';
+    els.ftpManagerTableBody.closest('.ftp-manager-table-wrap').classList.toggle('is-compact', state.ftpManagerPlatform === 'ps4' && prefs.layout === 'compact');
+  }
+  function managerPs4CompareEntries(a, b, prefs) {
+    // Keep folders grouped first, and use locale numeric comparison so (2), (3), … (28) sort naturally.
+    const folderOrder = (a.type === 'dir' ? 0 : 1) - (b.type === 'dir' ? 0 : 1);
+    if (folderOrder) return folderOrder;
+    const naturalName = () => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' });
+    let result = 0;
+    if (prefs.sort === 'type') {
+      result = String(a.type || '').localeCompare(String(b.type || ''), undefined, { sensitivity: 'base' });
+      if (!result) result = naturalName();
+    } else if (prefs.sort === 'size') {
+      result = (Number(a.size) || 0) - (Number(b.size) || 0);
+      if (!result) result = naturalName();
+    } else if (prefs.sort === 'modified') {
+      result = String(a.modified || '').localeCompare(String(b.modified || ''), undefined, { numeric: true, sensitivity: 'base' });
+      if (!result) result = naturalName();
+    } else result = naturalName();
+    return prefs.direction === 'desc' ? -result : result;
+  }
   function managerVisibleEntries() {
     const query = String(els.ftpManagerSearch.value || '').trim().toLocaleLowerCase();
-    return state.ftpManagerEntries.filter(entry => !query || String(entry.name || '').toLocaleLowerCase().includes(query));
+    const entries = state.ftpManagerEntries.slice();
+    const prefs = state.ftpManagerPlatform === 'ps4' ? managerPs4ViewSettings() : null;
+    if (prefs) entries.sort((a, b) => managerPs4CompareEntries(a, b, prefs));
+    return entries.filter(entry => {
+      const matchesSearch = !query || String(entry.name || '').toLocaleLowerCase().includes(query);
+      if (!matchesSearch || !prefs || entry.type === 'dir' || prefs.filter === 'all') return matchesSearch;
+      const name = String(entry.name || '').toLocaleLowerCase();
+      const isPkg = /\.pkg$/i.test(name);
+      const isVideo = /\.(?:mp4|m4v|mkv|avi|mov|webm|mpg|mpeg|m2ts|mts|ts)$/i.test(name);
+      return prefs.filter === 'pkg' ? isPkg : isVideo;
+    });
   }
   function managerUpdateFolderSummary() {
     const query = String(els.ftpManagerSearch.value || '').trim();
+    const prefs = state.ftpManagerPlatform === 'ps4' ? managerPs4ViewSettings() : null;
     const total = state.ftpManagerEntries.length;
     const visible = managerVisibleEntries().length;
-    managerSetActivity(query
-      ? visible + ' of ' + total + ' item(s) match “' + query + '” in this folder.'
+    const filtered = !!query || !!(prefs && prefs.filter !== 'all');
+    managerSetActivity(filtered
+      ? visible + ' of ' + total + ' item(s) shown after search/filter in this folder.'
       : total + ' item(s) in this folder.');
   }
   let ftpManagerSelectionAnchor = '';
@@ -6115,8 +6199,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
   function managerRenderEntries() {
     if (ftpManagerLaunchIniClickTimer) { clearTimeout(ftpManagerLaunchIniClickTimer); ftpManagerLaunchIniClickTimer = 0; }
     const visibleEntries = managerVisibleEntries();
+    const showPs4Numbers = state.ftpManagerPlatform === 'ps4' && els.ftpManagerPs4Numbers.checked;
+    const table = els.ftpManagerTableBody.closest('.ftp-manager-table-wrap');
+    table.classList.toggle('has-row-numbers', showPs4Numbers);
     els.ftpManagerTableBody.replaceChildren();
-    visibleEntries.forEach(entry => {
+    visibleEntries.forEach((entry, visibleIndex) => {
       const tr = document.createElement('tr');
       tr.dataset.entryName = entry.name;
       const checkCell = document.createElement('td');
@@ -6170,6 +6257,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
         managerHandleRowSelection(entry.name, event);
       });
       checkCell.appendChild(check);
+      let numberCell = null;
+      if (showPs4Numbers) {
+        numberCell = document.createElement('td');
+        numberCell.className = 'ftp-manager-row-number';
+        numberCell.textContent = String(visibleIndex + 1);
+        numberCell.setAttribute('aria-label', 'Row ' + (visibleIndex + 1));
+      }
       const nameCell = document.createElement('td');
       if (entry.type === 'dir') {
         const open = document.createElement('button');
@@ -6214,7 +6308,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       const typeCell = document.createElement('td'); typeCell.textContent = entry.type === 'dir' ? 'Folder' : entry.type === 'file' ? 'File' : 'Other (protected)';
       const sizeCell = document.createElement('td'); sizeCell.textContent = entry.type === 'dir' ? '—' : fmtBytes(Number(entry.size) || 0);
       const modifiedCell = document.createElement('td'); modifiedCell.textContent = entry.modified || '—';
-      tr.append(checkCell, nameCell, typeCell, sizeCell, modifiedCell);
+      if (numberCell) tr.append(checkCell, numberCell, nameCell, typeCell, sizeCell, modifiedCell);
+      else tr.append(checkCell, nameCell, typeCell, sizeCell, modifiedCell);
       if (entry.type === 'file') {
         tr.draggable = true;
         tr.addEventListener('dragstart', ev => {
@@ -6993,10 +7088,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     if (!segments.length) return;
     await bridgeRequest('/api/fs/mkdir', { segments: segments.slice(0, -1), name: segments[segments.length - 1] });
   }
-  async function managerDirectStreamPkg(file, destinationSegments, onProgress) {
+  async function managerDirectStreamFile(file, destinationSegments, onProgress) {
     let streamId = '';
     try {
-      const started = await bridgeRequest('/api/direct-ftp/pkg/begin', {
+      const started = await bridgeRequest('/api/direct-ftp/file/begin', {
         segments: destinationSegments, name: file.name, size: file.size
       });
       streamId = started.id;
@@ -7004,16 +7099,59 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
       let sent = 0;
       while (sent < file.size) {
         const end = Math.min(file.size, sent + chunkBytes);
-        await bridgeRequest('/api/direct-ftp/pkg/chunk?id=' + encodeURIComponent(streamId), file.slice(sent, end), true);
+        await bridgeRequest('/api/direct-ftp/file/chunk?id=' + encodeURIComponent(streamId), file.slice(sent, end), true);
         sent = end;
         if (typeof onProgress === 'function') onProgress(sent, file.size);
       }
-      await bridgeRequest('/api/direct-ftp/pkg/finish', { id: streamId });
+      await bridgeRequest('/api/direct-ftp/file/finish', { id: streamId });
       streamId = '';
     } catch (err) {
-      if (streamId) { try { await bridgeRequest('/api/direct-ftp/pkg/abort', { id: streamId }); } catch (_) {} }
+      if (streamId) { try { await bridgeRequest('/api/direct-ftp/file/abort', { id: streamId }); } catch (_) {} }
       throw err;
     }
+  }
+  async function managerPreflightPs4Uploads(prepared, targetSegments) {
+    const cache = new Map();
+    const listFolder = async segments => {
+      const key = JSON.stringify(segments);
+      if (cache.has(key)) return cache.get(key);
+      let entries;
+      if (JSON.stringify(segments) === JSON.stringify(state.ftpManagerSegments)) entries = state.ftpManagerEntries.slice();
+      else {
+        const result = await bridgeRequest('/api/fs/list', { segments });
+        entries = Array.isArray(result.entries) ? result.entries : [];
+      }
+      cache.set(key, entries);
+      return entries;
+    };
+    const collisions = [];
+    for (const item of prepared) {
+      let parent = targetSegments.slice();
+      let parentMissing = false;
+      for (const part of item.path.slice(0, -1)) {
+        const entries = await listFolder(parent);
+        const child = entries.find(entry => String(entry.name || '').toLocaleLowerCase() === part.toLocaleLowerCase());
+        if (!child) { parentMissing = true; break; }
+        if (child.type !== 'dir') {
+          collisions.push(item.path.join('/') + ' (a parent path is already a non-folder: ' + part + ')');
+          parentMissing = true;
+          break;
+        }
+        parent = [...parent, child.name];
+      }
+      if (!parentMissing) {
+        const entries = await listFolder(parent);
+        const leaf = item.path[item.path.length - 1];
+        const existing = entries.find(entry => String(entry.name || '').toLocaleLowerCase() === leaf.toLocaleLowerCase());
+        if (existing) collisions.push(item.path.join('/') + ' (remote ' + (existing.type === 'dir' ? 'folder' : 'file') + ' already exists)');
+      }
+    }
+    let availableBytes = null;
+    try {
+      const storage = await bridgeRequest('/api/fs/storage', { segments: targetSegments });
+      if (storage.availableBytes != null && Number.isFinite(Number(storage.availableBytes))) availableBytes = Number(storage.availableBytes);
+    } catch (_) {}
+    return { collisions, availableBytes };
   }
   async function managerUploadItems(items, targetSegments = state.ftpManagerSegments) {
     if (!state.ftpManagerConnected) throw new Error('Connect to the ' + managerConsoleName() + ' FTP server first.');
@@ -7027,20 +7165,42 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     });
     const keys = prepared.map(item => item.path.join('/').toLowerCase());
     if (new Set(keys).size !== keys.length) throw new Error('The selection has duplicate relative filenames. Choose one copy of each file.');
-    const directPkgCount = state.ftpManagerPlatform === 'ps4' ? prepared.filter(item => /\.pkg$/i.test(item.path[item.path.length - 1])).length : 0;
+    const directStreamCount = state.ftpManagerPlatform === 'ps4' ? prepared.length : 0;
     const totalBytes = prepared.reduce((sum, item) => sum + item.file.size, 0);
     const folderPaths = new Set();
     for (const item of prepared) for (let i = 1; i < item.path.length; i++) folderPaths.add(item.path.slice(0, i).join('/'));
     const destination = managerCurrentPath() + (targetSegments.length > state.ftpManagerSegments.length ? '/' + targetSegments.slice(state.ftpManagerSegments.length).join('/') : '');
-    const previewPaths = prepared.slice(0, 5).map(item => '  ' + item.path.join('/'));
+    const previewPaths = prepared.slice(0, 20).map((item, index) => '  ' + (index + 1) + '. ' + item.path.join('/') + ' — ' + fmtBytes(item.file.size));
     if (prepared.length > previewPaths.length) previewPaths.push('  … plus ' + (prepared.length - previewPaths.length) + ' more file(s)');
-    const uploadBehavior = directPkgCount
-      ? 'PS4 .pkg files stream in chunks without a local staging copy; same-name remote PKGs are refused. Other files use the staged uploader and may replace matching names.'
+    let preflightNote = '';
+    if (state.ftpManagerPlatform === 'ps4') {
+      managerSetActivity('Checking PS4 destination names and free space before upload…');
+      const preflight = await managerPreflightPs4Uploads(prepared, targetSegments);
+      if (preflight.collisions.length) {
+        const shown = preflight.collisions.slice(0, 12).map(name => '  • ' + name);
+        if (preflight.collisions.length > shown.length) shown.push('  … plus ' + (preflight.collisions.length - shown.length) + ' more conflict(s)');
+        const warning = 'Upload was not started. These names already exist in the destination or conflict with a file path:\n\n' + shown.join('\n') + '\n\nNothing was changed. Choose a different folder or remove/rename the existing remote items, then retry.';
+        managerSetActivity('Upload not started: ' + preflight.collisions.length + ' destination name/path conflict(s). No files were changed.', true);
+        await managerConfirm(warning, { title: 'Resolve existing PS4 files', confirmLabel: 'Got it' });
+        return false;
+      }
+      if (preflight.availableBytes != null && preflight.availableBytes < totalBytes) {
+        const warning = 'Upload was not started because the PS4 FTP server reports ' + fmtBytes(preflight.availableBytes) + ' free, but this selection needs ' + fmtBytes(totalBytes) + '. Free space on the console and retry. No files were changed.';
+        managerSetActivity('Upload not started: the PS4 reports less free space than this batch needs.', true);
+        await managerConfirm(warning, { title: 'Not enough reported PS4 space', confirmLabel: 'Got it' });
+        return false;
+      }
+      preflightNote = preflight.availableBytes == null
+        ? 'PS4 FTP does not report free space, so capacity could not be verified.'
+        : 'PS4 FTP reports ' + fmtBytes(preflight.availableBytes) + ' free before this upload.';
+    }
+    const uploadBehavior = directStreamCount
+      ? 'All PS4 files stream directly to FTP in 8 MiB chunks without a full-size local staging copy; destination names were checked before upload and same-name remote files are refused. Other platforms retain their existing upload flow.'
       : 'Matching remote files may be replaced.';
     const structureSummary = folderPaths.size
       ? folderPaths.size + ' folder(s) will be created as needed; nested paths are preserved.'
       : 'No subfolders in this selection.';
-    const uploadMessage = 'Upload ' + prepared.length + ' file(s) (' + fmtBytes(totalBytes) + ') into ' + destination + '?\n' + structureSummary + ' Files upload one at a time in the order previewed below.\n\n' + previewPaths.join('\n') + '\n\n' + uploadBehavior;
+    const uploadMessage = 'Upload ' + prepared.length + ' file(s) (' + fmtBytes(totalBytes) + ') into ' + destination + '?\n' + structureSummary + ' Files upload one at a time in the order previewed below.\n\n' + previewPaths.join('\n') + '\n\n' + uploadBehavior + (preflightNote ? '\n' + preflightNote : '');
     if (!await managerConfirm(uploadMessage, { title: 'Upload to ' + managerConsoleName(), confirmLabel: 'Upload files' })) return false;
     managerSetBusy(true);
     try {
@@ -7056,13 +7216,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
           if (totalBytes > 0) return (completedBytes + item.file.size * phaseFraction) / totalBytes;
           return (completed + phaseFraction) / prepared.length;
         };
-        const isDirectPkg = state.ftpManagerPlatform === 'ps4' && /\.pkg$/i.test(item.path[item.path.length - 1]);
-        if (isDirectPkg) {
-          managerSetActivity('Preparing direct PKG stream ' + itemNumber + '/' + prepared.length + ': ' + item.path.join('/'), false, overallProgress('direct', 0), { sentBytes: completedBytes, totalBytes, active: false, preparing: true });
-          await managerDirectStreamPkg(item.file, dirs, (sent, total) => {
+        const isDirectPs4File = state.ftpManagerPlatform === 'ps4';
+        if (isDirectPs4File) {
+          managerSetActivity('Preparing direct FTP stream ' + itemNumber + '/' + prepared.length + ': ' + item.path.join('/'), false, overallProgress('direct', 0), { sentBytes: completedBytes, totalBytes, active: false, preparing: true });
+          await managerDirectStreamFile(item.file, dirs, (sent, total) => {
             const fraction = total ? sent / total : 1;
             const progress = totalBytes ? (completedBytes + item.file.size * fraction) / totalBytes : (completed + fraction) / prepared.length;
-            managerSetActivity('Uploading PKG directly to PS4 (no Mac staging copy) ' + itemNumber + '/' + prepared.length + ': ' + item.path.join('/') + ' · ' + fmtBytes(sent) + ' / ' + fmtBytes(total), false, progress, { sentBytes: completedBytes + sent, totalBytes, active: true });
+            managerSetActivity('Uploading directly to PS4 FTP (no full-size Mac staging copy) ' + itemNumber + '/' + prepared.length + ': ' + item.path.join('/') + ' · ' + fmtBytes(sent) + ' / ' + fmtBytes(total), false, progress, { sentBytes: completedBytes + sent, totalBytes, active: true });
           }).catch(err => { throw new Error(item.path.join('/') + ': ' + (err.message || String(err))); });
         } else {
           const writer = new FTPWriter(state.ftpToken, progress => {
@@ -7192,6 +7352,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Iso2GodEng
     managerRenderEntries();
     managerUpdateFolderSummary();
   });
+  for (const control of [els.ftpManagerPs4Sort, els.ftpManagerPs4Direction, els.ftpManagerPs4Filter, els.ftpManagerPs4Layout, els.ftpManagerPs4Numbers]) {
+    control.addEventListener('change', () => {
+      managerSavePs4ViewSettings();
+      managerApplyPs4ViewSettings();
+      managerRenderEntries();
+      managerUpdateFolderSummary();
+    });
+  }
   els.ftpManagerUploadBtn.addEventListener('click', () => els.ftpManagerFilesInput.click());
   els.ftpManagerUploadFolderBtn.addEventListener('click', () => els.ftpManagerFolderInput.click());
   els.ftpManagerFilesInput.addEventListener('change', () => {

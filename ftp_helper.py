@@ -1198,7 +1198,7 @@ def ftp_remove_tree(ftp, name, depth=0):
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    # Reuse the loopback HTTP connection for successive staging chunks. Every
+    # Reuse the loopback HTTP connection for successive upload chunks. Every
     # response includes Content-Length, so HTTP/1.1 keep-alive is safe here.
     protocol_version = "HTTP/1.1"
     server_version = "NebulaLocalBridge/1.0"
@@ -1207,6 +1207,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # Avoid flooding Terminal with live progress polling and transfer chunks.
         if (self.path.startswith("/api/file/chunk?") or self.path.startswith("/api/file/status?")
                 or self.path.startswith("/api/direct-ftp/pkg/chunk?") or self.path.startswith("/api/direct-ftp/pkg/status?")
+                or self.path.startswith("/api/direct-ftp/file/chunk?") or self.path.startswith("/api/direct-ftp/file/status?")
                 or self.path.startswith("/api/drag-export/chunk?") or self.path.startswith("/api/drag-export/file/")
                 or self.path.startswith("/api/local-output/file/chunk?")
                 or self.path.startswith("/api/rar-pkg/archive/chunk?")
@@ -1413,14 +1414,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if progress is None:
                 return send_json(self, 404, {"error": "No active RAR extraction status exists."})
             return send_json(self, 200, progress)
-        if parsed.path == "/api/direct-ftp/pkg/status":
+        if parsed.path in ("/api/direct-ftp/pkg/status", "/api/direct-ftp/file/status"):
             if not self._authorized():
                 return
             ident = urllib.parse.parse_qs(parsed.query).get("id", [""])[0]
             with LOCK:
                 item = DIRECT_FTP_PKG_STREAMS.get(ident)
                 if not item:
-                    return send_json(self, 404, {"error": "No direct PKG FTP transfer status exists."})
+                    label = "file" if parsed.path.endswith("/file/status") else "PKG"
+                    return send_json(self, 404, {"error": "No direct " + label + " FTP transfer status exists."})
                 status = {key: item.get(key) for key in ("state", "sent", "expected", "name", "error", "partialRemoved")}
             return send_json(self, 200, status)
         if parsed.path == "/api/file/status":
@@ -2202,25 +2204,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     CONFIG = None
                 return send_json(self, 200, {"ok": True})
 
-            if parsed.path == "/api/direct-ftp/pkg/begin":
+            if parsed.path in ("/api/direct-ftp/pkg/begin", "/api/direct-ftp/file/begin"):
+                is_generic_file = parsed.path == "/api/direct-ftp/file/begin"
+                label = "file" if is_generic_file else "PKG"
                 data = json.loads(self._body().decode("utf-8"))
                 segments = clean_segments(data.get("segments", []), allow_empty=True)
                 filename = clean_name(data.get("name", ""))
-                if not filename.lower().endswith(".pkg"):
+                if not is_generic_file and not filename.lower().endswith(".pkg"):
                     raise ValueError("Choose one existing .pkg file for direct FTP streaming.")
                 try: expected = int(data.get("size", -1))
-                except (TypeError, ValueError) as exc: raise ValueError("Invalid PKG size.") from exc
-                if expected <= 0 or expected > FTP_FILE_MAX_BYTES:
-                    raise ValueError("The PKG must be non-empty and no larger than the 100 GiB transfer limit.")
+                except (TypeError, ValueError) as exc: raise ValueError("Invalid " + label + " size.") from exc
+                if expected < (0 if is_generic_file else 1) or expected > FTP_FILE_MAX_BYTES:
+                    raise ValueError("The " + label + " size is invalid or exceeds the 100 GiB transfer limit.")
                 with LOCK:
                     cfg = dict(CONFIG) if CONFIG else None
                     if not cfg:
                         raise ValueError("Connect the PS4 FTP manager first.")
                     if cfg.get("platform") != "ps4":
-                        raise ValueError("Direct PKG streaming is available only from the PS4 FTP manager.")
+                        raise ValueError("Direct FTP streaming is available only from the PS4 FTP manager.")
                     if any(value.get("state") in ("opening", "uploading", "finishing", "aborting")
                            for value in DIRECT_FTP_PKG_STREAMS.values()):
-                        raise ValueError("Another direct PKG FTP stream is already active.")
+                        raise ValueError("Another direct FTP stream is already active.")
                 ident = secrets.token_urlsafe(24)
                 ftp = None
                 data_sock = None
@@ -2255,7 +2259,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return send_json(self, 200, {"ok": True, "id": ident, "name": filename, "size": expected,
                                              "destination": destination})
 
-            if parsed.path == "/api/direct-ftp/pkg/chunk":
+            if parsed.path in ("/api/direct-ftp/pkg/chunk", "/api/direct-ftp/file/chunk"):
+                is_generic_file = parsed.path == "/api/direct-ftp/file/chunk"
+                label = "file" if is_generic_file else "PKG"
                 ident = urllib.parse.parse_qs(parsed.query).get("id", [""])[0]
                 body = self._body()
                 if len(body) > DIRECT_FTP_PKG_MAX_CHUNK_BYTES:
@@ -2263,14 +2269,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with LOCK:
                     item = DIRECT_FTP_PKG_STREAMS.get(ident)
                     if not item or item.get("state") != "uploading":
-                        raise ValueError("No active direct PKG FTP stream.")
+                        raise ValueError("No active direct FTP stream.")
                 try:
                     with item["writeLock"]:
                         with LOCK:
                             if item.get("state") != "uploading":
                                 raise ValueError("The direct FTP stream is no longer active.")
                             if item["sent"] + len(body) > item["expected"]:
-                                raise ValueError("Received more PKG bytes than expected.")
+                                raise ValueError("Received more " + label + " bytes than expected.")
                         item["dataSocket"].sendall(body)
                         with LOCK:
                             item["sent"] += len(body)
@@ -2281,15 +2287,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise RuntimeError("Direct FTP streaming failed: " + (str(exc) or exc.__class__.__name__)) from exc
                 return send_json(self, 200, {"ok": True, "written": written})
 
-            if parsed.path == "/api/direct-ftp/pkg/finish":
+            if parsed.path in ("/api/direct-ftp/pkg/finish", "/api/direct-ftp/file/finish"):
+                is_generic_file = parsed.path == "/api/direct-ftp/file/finish"
+                label = "file" if is_generic_file else "PKG"
                 data = json.loads(self._body().decode("utf-8") or "{}")
                 ident = str(data.get("id", ""))
                 with LOCK:
                     item = DIRECT_FTP_PKG_STREAMS.get(ident)
                     if not item or item.get("state") != "uploading":
-                        raise ValueError("No active direct PKG FTP stream.")
+                        raise ValueError("No active direct FTP stream.")
                     if item["sent"] != item["expected"]:
-                        raise ValueError(f"Only {item['sent']} of {item['expected']} PKG bytes reached the FTP stream.")
+                        raise ValueError(f"Only {item['sent']} of {item['expected']} {label} bytes reached the FTP stream.")
                     item["state"] = "finishing"
                     item["lastActivity"] = time.time()
                 try:
@@ -2305,13 +2313,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         item["ftp"] = None
                     return send_json(self, 200, {"ok": True, "bytes": item["sent"], "name": item["name"]})
                 except Exception as exc:
-                    _direct_pkg_stream_abort(ident, "FTP did not confirm the completed PKG transfer: " + (str(exc) or exc.__class__.__name__))
-                    raise RuntimeError("FTP did not confirm the completed PKG transfer: " + (str(exc) or exc.__class__.__name__)) from exc
+                    _direct_pkg_stream_abort(ident, "FTP did not confirm the completed " + label + " transfer: " + (str(exc) or exc.__class__.__name__))
+                    raise RuntimeError("FTP did not confirm the completed " + label + " transfer: " + (str(exc) or exc.__class__.__name__)) from exc
 
-            if parsed.path == "/api/direct-ftp/pkg/abort":
+            if parsed.path in ("/api/direct-ftp/pkg/abort", "/api/direct-ftp/file/abort"):
+                is_generic_file = parsed.path == "/api/direct-ftp/file/abort"
                 data = json.loads(self._body().decode("utf-8") or "{}")
                 ident = str(data.get("id", ""))
-                item = _direct_pkg_stream_abort(ident, "Direct PKG FTP transfer canceled. Any partial remote file was removed if supported.")
+                label = "file" if is_generic_file else "PKG"
+                item = _direct_pkg_stream_abort(ident, "Direct " + label + " FTP transfer canceled. Any partial remote file was removed if supported.")
                 return send_json(self, 200, {"ok": True, "aborted": bool(item),
                                              "partialRemoved": bool(item and item.get("partialRemoved"))})
 

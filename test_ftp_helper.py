@@ -807,6 +807,42 @@ class FTPRouteTests(unittest.TestCase):
         self.assertEqual(ftp_helper.DIRECT_FTP_PKG_STREAMS[stream_id]["state"], "done")
         self.assertEqual(ftp_helper.ACTIVE, {})
 
+    def test_direct_ps4_file_stream_sends_large_media_bytes_without_staging(self):
+        self.tree = {"data": {"pplay": {"Marvel Movies": {}}}}
+        ftp_helper.CONFIG["platform"] = "ps4"
+        payload = (b"movie-data-" + bytes(range(256))) * 100
+        begun = self.post("/api/direct-ftp/file/begin", {
+            "segments": ["data", "pplay", "Marvel Movies"], "name": "(32) Ant-Man.mp4", "size": len(payload)
+        })
+        stream_id = begun["id"]
+        self.assertEqual(begun["destination"], "/data/pplay/Marvel Movies")
+        first = self.post_raw("/api/direct-ftp/file/chunk?id=" + stream_id, payload[:8192])
+        second = self.post_raw("/api/direct-ftp/file/chunk?id=" + stream_id, payload[8192:])
+        self.assertEqual(first["written"], 8192)
+        self.assertEqual(second["written"], len(payload))
+        finished = self.post("/api/direct-ftp/file/finish", {"id": stream_id})
+        self.assertEqual(finished["bytes"], len(payload))
+        self.assertEqual(self.tree["data"]["pplay"]["Marvel Movies"]["(32) Ant-Man.mp4"], payload)
+        self.assertEqual(ftp_helper.ACTIVE, {})
+        self.assertFalse(any(Path(item.get("tmp", "")).exists() for item in ftp_helper.ACTIVE.values()))
+
+    def test_direct_ps4_file_stream_refuses_existing_names_and_cleans_its_partial(self):
+        self.tree = {"data": {"pplay": {"Marvel Movies": {"Movie.mp4": b"keep"}}}}
+        ftp_helper.CONFIG["platform"] = "ps4"
+        request = Request(self.url + "/api/direct-ftp/file/begin", data=json.dumps({
+            "segments": ["data", "pplay", "Marvel Movies"], "name": "Movie.mp4", "size": 4
+        }).encode(), method="POST", headers={"Content-Type": "application/json", "X-Nebula-Token": ftp_helper.TOKEN})
+        with self.assertRaises(Exception): urlopen(request, timeout=3)
+        self.assertEqual(self.tree["data"]["pplay"]["Marvel Movies"]["Movie.mp4"], b"keep")
+        begun = self.post("/api/direct-ftp/file/begin", {
+            "segments": ["data", "pplay", "Marvel Movies"], "name": "Partial.mp4", "size": 10
+        })
+        self.post_raw("/api/direct-ftp/file/chunk?id=" + begun["id"], b"partial")
+        aborted = self.post("/api/direct-ftp/file/abort", {"id": begun["id"]})
+        self.assertTrue(aborted["partialRemoved"])
+        self.assertNotIn("Partial.mp4", self.tree["data"]["pplay"]["Marvel Movies"])
+        self.assertEqual(self.tree["data"]["pplay"]["Marvel Movies"]["Movie.mp4"], b"keep")
+
     def test_direct_pkg_stream_refuses_overwrite_and_only_removes_its_own_partial(self):
         self.tree = {"data": {"pkg": {"Existing.pkg": b"keep"}}}
         ftp_helper.CONFIG["platform"] = "ps4"
