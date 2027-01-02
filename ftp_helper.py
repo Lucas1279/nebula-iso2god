@@ -20,7 +20,30 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-HOST, PORT = "127.0.0.1", 8765
+HOST = "127.0.0.1"
+
+def _pick_port(preferred: int) -> int:
+    """Use the preferred port when it is free; otherwise let the OS choose a
+    free port. This app must never steal (or fail on) a port another Nebula
+    app is already serving on 127.0.0.1 — each app needs its own origin."""
+    probe = socket.socket()
+    try:
+        try:
+            probe.bind((HOST, preferred))
+            return preferred
+        finally:
+            probe.close()
+    except OSError:
+        probe = socket.socket()
+        try:
+            probe.bind((HOST, 0))
+            return probe.getsockname()[1]
+        finally:
+            probe.close()
+
+# Default moved to 8766 so Nebula ISO2GOD no longer shares the default
+# local port with NebulaConvert. Override with ISO2GOD_PORT if needed.
+PORT = _pick_port(int(os.environ.get("ISO2GOD_PORT", "8766")))
 CONNECT_TIMEOUT = 25
 TRANSFER_IDLE_TIMEOUT = 180  # Console USB/network writes can pause; allow 3 minutes without a packet.
 ROOT = Path(__file__).resolve().parent

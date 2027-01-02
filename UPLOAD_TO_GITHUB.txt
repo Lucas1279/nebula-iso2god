@@ -16,3 +16,5 @@ All download buttons use relative links to these current root-level assets, so k
 - Nebula-ISO2GOD-Windows-Helper.zip
 
 The FTP helper is a local Mac program; GitHub Pages hosts the static website but does not run the Python helper. Follow README_FTP.md for local helper setup. FTP is unencrypted; use it only on a trusted LAN.
+
+Local helper port note: this build moves the ISO2GOD helper default to 127.0.0.1:8766. If port 8766 is busy, the helper chooses another free local port and prints the exact address in its window; open that address. This keeps ISO2GOD separate from NebulaConvert, which remains on port 8765. Re-download or re-extract the helper downloads from this build after uploading.

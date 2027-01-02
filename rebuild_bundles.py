@@ -95,13 +95,29 @@ def rebuild_timeout_bundle() -> None:
 def rebuild_windows_bundle() -> None:
     """Package the current site/helper with a Windows batch launcher."""
     prefix = 'Nebula ISO2GOD Windows Helper/'
+    windows_sources = ('README_WINDOWS.txt', 'Start Nebula ISO2GOD.bat')
+    fallback_sources = {}
+    missing_sources = [name for name in windows_sources if not (ROOT / name).is_file()]
+    if missing_sources:
+        if not WINDOWS.is_file():
+            raise FileNotFoundError('Windows helper source files are missing and the existing Windows bundle is unavailable.')
+        with zipfile.ZipFile(WINDOWS, 'r') as old:
+            for name in missing_sources:
+                member = prefix + name
+                if member not in old.namelist():
+                    raise FileNotFoundError(f'Windows helper source {name} is missing from {WINDOWS.name}.')
+                fallback_sources[name] = old.read(member)
     files = [ROOT / 'index.html', ROOT / 'ftp_helper.py', ROOT / 'README_FTP.md',
-             ROOT / 'README_WINDOWS.txt', ROOT / 'Start Nebula ISO2GOD.bat', ROOT / 'data/disc_catalog.json', ROOT / 'data/redump_inventory.json']
+             ROOT / 'data/disc_catalog.json', ROOT / 'data/redump_inventory.json']
     files.extend(sorted((ROOT / 'vendor').rglob('*')))
     with zipfile.ZipFile(WINDOWS, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as out:
         for path in files:
             if path.is_file():
                 out.write(path, prefix + path.relative_to(ROOT).as_posix())
+        for name in windows_sources:
+            source_path = ROOT / name
+            data = source_path.read_bytes() if source_path.is_file() else fallback_sources[name]
+            out.writestr(prefix + name, data)
 
 
 def update_deployment_copy() -> None:
